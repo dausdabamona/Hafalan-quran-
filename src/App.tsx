@@ -18,6 +18,7 @@ import LayarTentang from './layar/Tentang';
 import LayarHariIni from './layar/HariIni';
 import LayarSambung from './layar/Sambung';
 import LayarTebakArti from './layar/TebakArti';
+import LayarIngat from './layar/Ingat';
 import LayarRukuk from './layar/Rukuk';
 import LayarMurotal, { BilahPemutar, LayarPilihMurotal } from './layar/Murotal';
 import { hashMurotal } from './murotal';
@@ -122,6 +123,7 @@ export default function App() {
         {layar.nama === 'daftar' && <LayarDaftar />}
         {layar.nama === 'sambung' && <LayarSambung />}
         {layar.nama === 'tebak-arti' && <LayarTebakArti />}
+        {layar.nama === 'ingat' && <LayarIngat />}
         {layar.nama === 'surah' && (
           <LayarSurah
             key={layar.nomor}

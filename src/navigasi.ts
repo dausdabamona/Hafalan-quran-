@@ -7,6 +7,7 @@ export type Layar =
   | { nama: 'daftar' }
   | { nama: 'sambung' }
   | { nama: 'tebak-arti' }
+  | { nama: 'ingat' }
   | { nama: 'surah'; nomor: number; ayat?: number; tandai?: boolean }
   | { nama: 'rekam'; potongan: Potongan; rukuk?: number; perbaikan?: boolean; mantap?: boolean }
   | { nama: 'hafal'; potongan: Potongan }
@@ -126,6 +127,7 @@ export function bacaHash(): Layar {
   if (h === '#/semua') return { nama: 'daftar' };
   if (h === '#/sambung') return { nama: 'sambung' };
   if (h === '#/tebak-arti') return { nama: 'tebak-arti' };
+  if (h === '#/ingat') return { nama: 'ingat' };
   return { nama: 'hari-ini' };
 }
 

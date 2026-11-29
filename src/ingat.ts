@@ -1,0 +1,252 @@
+import { cariSurah, segmenAyat, type Ayat, type Surah } from './data';
+import { ambilHafalan, db, type AlamatAyat, type KekuatanAyat, type Makna } from './db';
+import { ayatHafal, hariIni, tambahHari, type EntriPerbaikan } from './jadwal';
+
+// K-99 Ingat Berlapis (Tahap 1): satuan ulang = ayat. Ayat rapuh dipanggil dari isyarat
+// (makna → lafaz, lafaz → makna, alamat → lafaz) dan dinilai sendiri Lancar / Ragu / Lupa.
+//
+//  Tingkat 0–4 berjarak JARAK_AYAT hari; Lancar di tingkat 4 → lulus (tingkat 5): ayat keluar
+//  dari antrean dan kembali dijaga murojaah rukuk. Ayat dengan tingkat 0–1 disebut rapuh.
+//  Ayat masuk antrean bila punya sinyal rapuh (tanda salah hafalan, sambungan tertukar,
+//  Perbaiki ayat) yang lebih baru daripada penilaian terakhirnya.
+
+export const JARAK_AYAT = [1, 1, 3, 7, 14];
+export const TINGKAT_LULUS = JARAK_AYAT.length; // 5
+export const TINGKAT_RAPUH = 1;
+export const BATAS_RAPUH = 15;
+export const KARTU_PER_SESI = 20;
+// Kartu yang dinilai Lupa muncul lagi di sesi yang sama sesudah sekian kartu lain.
+export const SELA_ULANG_LUPA = 3;
+
+export type NilaiIngat = 'lancar' | 'ragu' | 'lupa';
+export type JenisIsyarat = 'makna' | 'lafaz' | 'alamat';
+export const URUTAN_ISYARAT: JenisIsyarat[] = ['makna', 'lafaz', 'alamat'];
+
+export function kunciAyat(surah: number, ayat: number): string {
+  return `${surah}:${ayat}`;
+}
+
+// ---------- Sinyal rapuh ----------
+
+export interface TandaRingkas {
+  surah: number;
+  ayat: number;
+  terakhir: string; // ISO atau YYYY-MM-DD
+  jenis?: string;
+}
+
+export interface TertukarRingkas {
+  surah: number;
+  ayatAsal: number;
+  terakhir: string;
+}
+
+// Hari sinyal rapuh terbaru per ayat hafal ("surah:ayat" → YYYY-MM-DD).
+export function sinyalRapuh(
+  hafal: Set<string>,
+  tandaSalah: TandaRingkas[],
+  tertukar: TertukarRingkas[],
+  perbaikan: Pick<EntriPerbaikan, 'surah' | 'ayat' | 'terakhir'>[],
+): Map<string, string> {
+  const hasil = new Map<string, string>();
+  const catat = (surah: number, ayat: number, waktu: string) => {
+    const k = kunciAyat(surah, ayat);
+    if (!hafal.has(k) || !waktu) return;
+    const h = waktu.slice(0, 10);
+    if (!hasil.has(k) || hasil.get(k)! < h) hasil.set(k, h);
+  };
+  // K-83: hanya salah hafalan; panjang-pendek dan salah sebut tidak membuat ayat rapuh.
+  for (const t of tandaSalah) if ((t.jenis ?? 'hafalan') === 'hafalan') catat(t.surah, t.ayat, t.terakhir);
+  for (const t of tertukar) catat(t.surah, t.ayatAsal, t.terakhir);
+  for (const p of perbaikan) catat(p.surah, p.ayat, p.terakhir);
+  return hasil;
+}
+
+// ---------- Antrean ----------
+
+export interface ButirIngat {
+  kunci: string;
+  surah: number;
+  ayat: number;
+  tingkat: number; // tingkat yang berlaku saat ini
+  jatuhTempo: string;
+  rapuhBaru: boolean; // sinyal rapuh lebih baru daripada penilaian terakhir
+}
+
+// Tingkat dan jatuh tempo yang berlaku untuk satu ayat; null bila ayat tidak sedang dilatih.
+export function keadaanAyat(
+  k: string,
+  e: KekuatanAyat | undefined,
+  sinyal: string | undefined,
+  hari: string,
+): ButirIngat | null {
+  const [surah, ayat] = k.split(':').map(Number);
+  if (sinyal && (!e || sinyal > e.terakhir))
+    return { kunci: k, surah, ayat, tingkat: 0, jatuhTempo: hari, rapuhBaru: true };
+  if (!e || e.tingkat >= TINGKAT_LULUS) return null;
+  return { kunci: k, surah, ayat, tingkat: e.tingkat, jatuhTempo: e.jatuhTempo, rapuhBaru: false };
+}
+
+// Semua ayat yang sedang dilatih (jatuh tempo atau belum).
+export function semuaButir(
+  hafal: Set<string>,
+  kekuatan: Map<string, KekuatanAyat>,
+  sinyal: Map<string, string>,
+  hari: string,
+): ButirIngat[] {
+  const kunci = new Set([...kekuatan.keys(), ...sinyal.keys()]);
+  const hasil: ButirIngat[] = [];
+  for (const k of kunci) {
+    if (!hafal.has(k)) continue;
+    const b = keadaanAyat(k, kekuatan.get(k), sinyal.get(k), hari);
+    if (b) hasil.push(b);
+  }
+  return hasil.sort(
+    (a, b) =>
+      a.tingkat - b.tingkat ||
+      (a.jatuhTempo < b.jatuhTempo ? -1 : a.jatuhTempo > b.jatuhTempo ? 1 : 0) ||
+      a.surah - b.surah ||
+      a.ayat - b.ayat,
+  );
+}
+
+// Antrean hari ini: yang paling rapuh dan paling lama tertunda di depan.
+export function antreanHariIni(butir: ButirIngat[], hari: string): ButirIngat[] {
+  return butir.filter((b) => b.jatuhTempo <= hari);
+}
+
+export function hitungRapuh(butir: ButirIngat[]): number {
+  return butir.filter((b) => b.tingkat <= TINGKAT_RAPUH).length;
+}
+
+// ---------- Penilaian ----------
+
+// Kekuatan ayat sesudah dinilai. Penilaian Lancar dihitung paling banyak sekali sehari;
+// Ragu dan Lupa selalu berlaku.
+export function setelahNilai(
+  b: ButirIngat,
+  e: KekuatanAyat | undefined,
+  nilai: NilaiIngat,
+  hari: string,
+): KekuatanAyat {
+  const dasar: KekuatanAyat = e ?? {
+    kunci: b.kunci,
+    surah: b.surah,
+    ayat: b.ayat,
+    tingkat: b.tingkat,
+    jatuhTempo: b.jatuhTempo,
+    terakhir: hari,
+    jumlah: 0,
+    lupa: 0,
+  };
+  const jumlah = (dasar.jumlah ?? 0) + 1;
+  if (nilai === 'lupa')
+    return {
+      ...dasar,
+      tingkat: 0,
+      jatuhTempo: tambahHari(hari, JARAK_AYAT[0]),
+      terakhir: hari,
+      jumlah,
+      lupa: (dasar.lupa ?? 0) + 1,
+    };
+  if (nilai === 'ragu') {
+    const tingkat = Math.min(b.tingkat, TINGKAT_LULUS - 1);
+    return { ...dasar, tingkat, jatuhTempo: tambahHari(hari, 1), terakhir: hari, jumlah };
+  }
+  // Lancar: sudah dinilai hari ini dan bukan rapuh baru → tidak naik lagi.
+  if (e && e.terakhir === hari && !b.rapuhBaru) return { ...dasar, jumlah };
+  const tingkat = Math.min(b.tingkat + 1, TINGKAT_LULUS);
+  return {
+    ...dasar,
+    tingkat,
+    jatuhTempo: tingkat >= TINGKAT_LULUS ? '' : tambahHari(hari, JARAK_AYAT[tingkat]),
+    terakhir: hari,
+    jumlah,
+  };
+}
+
+// Isyarat bergilir: makna → lafaz → alamat menurut jumlah penilaian ayat itu.
+export function jenisIsyarat(e: KekuatanAyat | undefined): JenisIsyarat {
+  return URUTAN_ISYARAT[(e?.jumlah ?? 0) % URUTAN_ISYARAT.length];
+}
+
+// ---------- Makna potongan ----------
+
+export interface MaknaPotongan {
+  isi: string;
+  sendiri: boolean; // false = gabungan arti per kata ("arti bawaan")
+}
+
+// K-99 (6): makna susunan sendiri didahulukan; bila belum ada, arti bawaan berlabel.
+export function maknaPotongan(surah: number, ayat: Ayat, makna: Map<string, Makna>): MaknaPotongan[] {
+  return segmenAyat(ayat)
+    .filter(Boolean)
+    .map((s) => {
+      const m = makna.get(`${surah}:${ayat.ayat}:${s.indeks}`)?.isi?.trim();
+      return m ? { isi: m, sendiri: true } : { isi: s.maknaBawaan, sendiri: false };
+    })
+    .filter((p) => p.isi.trim() !== '');
+}
+
+// ---------- Akses database ----------
+
+export interface DataIngat {
+  hafal: Set<string>;
+  kekuatan: Map<string, KekuatanAyat>;
+  sinyal: Map<string, string>;
+  butir: ButirIngat[];
+}
+
+export async function muatIngat(hari = hariIni()): Promise<DataIngat> {
+  const [hafalan, kekuatan, tanda, tertukar, perbaikan] = await Promise.all([
+    ambilHafalan(),
+    db.kekuatanAyat.toArray(),
+    db.tandaSalah.toArray(),
+    db.tandaTertukar.toArray(),
+    db.perbaikan.toArray(),
+  ]);
+  const hafal = ayatHafal(hafalan);
+  const peta = new Map(kekuatan.map((e) => [e.kunci, e]));
+  const sinyal = sinyalRapuh(hafal, tanda, tertukar, perbaikan);
+  return { hafal, kekuatan: peta, sinyal, butir: semuaButir(hafal, peta, sinyal, hari) };
+}
+
+export async function simpanNilai(b: ButirIngat, nilai: NilaiIngat, hari = hariIni()): Promise<KekuatanAyat> {
+  return db.transaction('rw', db.kekuatanAyat, async () => {
+    const e = await db.kekuatanAyat.get(b.kunci);
+    const baru = setelahNilai(b, e, nilai, hari);
+    await db.kekuatanAyat.put(baru);
+    return baru;
+  });
+}
+
+export interface KartuIngat {
+  butir: ButirIngat;
+  surah: Surah;
+  ayat: Ayat;
+  isyarat: JenisIsyarat;
+  makna: MaknaPotongan[];
+  judul?: string; // judul ayat Tata Alamat (K-97)
+}
+
+export async function susunKartu(butir: ButirIngat[], kekuatan: Map<string, KekuatanAyat>): Promise<KartuIngat[]> {
+  const hasil: KartuIngat[] = [];
+  for (const b of butir) {
+    const surah = cariSurah(b.surah);
+    const ayat = surah?.ayat[b.ayat - 1];
+    if (!surah || !ayat) continue;
+    const [makna, judul] = await Promise.all([
+      db.makna.where('[surah+ayat]').equals([b.surah, b.ayat]).toArray(),
+      db.alamatAyat.get(`${b.surah}:${b.ayat}:judul`) as Promise<AlamatAyat | undefined>,
+    ]);
+    hasil.push({
+      butir: b,
+      surah,
+      ayat,
+      isyarat: jenisIsyarat(kekuatan.get(b.kunci)),
+      makna: maknaPotongan(b.surah, ayat, new Map(makna.map((m) => [m.kunci, m]))),
+      judul: judul?.isi,
+    });
+  }
+  return hasil;
+}

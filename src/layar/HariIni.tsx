@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowsClockwise,
   BellRinging,
+  Brain,
   BookOpen,
   CheckCircle,
   Flame,
@@ -76,6 +77,7 @@ import { hashHafal, hashPotongan, pergi } from '../navigasi';
 import { pengingatTersedia } from '../pengingat';
 import { peranSinkron } from '../sinkron/peran';
 import Plat from '../komponen/Plat';
+import { antreanHariIni, hitungRapuh, muatIngat, BATAS_RAPUH } from '../ingat';
 import { kelasJenis, LABEL_JENIS } from '../komponen/PilihJenisSalah';
 import { ayatPerluPerbaikan, type AyatPerluPerbaikan } from '../perluPerbaikan';
 import LembarMakna from '../komponen/LembarMakna';
@@ -429,6 +431,8 @@ export default function LayarHariIni() {
           )}
         </section>
 
+        <KartuIngat hari={hari} />
+
         <KartuPerbaikan daftar={daftarPerbaikanHariIni(perbaikan, hari)} rekamanSalah={rekamanSalah} hari={hari} />
 
         <PerluPerhatian hafal={hafal} tandaSalah={tanda.salah} tertukar={tanda.tertukar} />
@@ -697,6 +701,38 @@ function HafalanBaru({
 }
 
 // K-62: ayat yang salah kecil saat murojaah rukuk, diulang sendiri besok dan lusa.
+// K-99 Ingat Berlapis (Tahap 1): ringkasan ayat rapuh yang jatuh tempo hari ini.
+function KartuIngat({ hari }: { hari: string }) {
+  const [angka, setAngka] = useState<{ jatuhTempo: number; rapuh: number } | null>(null);
+  useEffect(() => {
+    muatIngat(hari).then((d) =>
+      setAngka({ jatuhTempo: antreanHariIni(d.butir, hari).length, rapuh: hitungRapuh(d.butir) }),
+    );
+  }, [hari]);
+  if (!angka || (angka.jatuhTempo === 0 && angka.rapuh === 0)) return null;
+  return (
+    <section className="bagian kartu-ulang">
+      <p className="kicker">
+        <Brain size={18} weight="duotone" className="ikon" /> Ingat berlapis
+        <span className="istilah">panggil dari makna, lafaz, alamat</span>
+      </p>
+      <div className="ulang-angka">
+        <Plat teks={String(angka.jatuhTempo)} />
+        <h2>{angka.jatuhTempo ? 'ayat dipanggil hari ini' : 'Alhamdulillah, semua ayat sudah dipanggil'}</h2>
+      </div>
+      <p className={angka.rapuh > BATAS_RAPUH ? 'telat' : 'redup'}>
+        {angka.rapuh} ayat rapuh
+        {angka.rapuh > BATAS_RAPUH && ` — di atas batas ${BATAS_RAPUH}, kuatkan dulu sebelum menambah hafalan baru`}
+      </p>
+      {angka.jatuhTempo > 0 && (
+        <button className="tombol utama" onClick={() => pergi('#/ingat')}>
+          Mulai sesi
+        </button>
+      )}
+    </section>
+  );
+}
+
 function KartuPerbaikan({
   daftar,
   rekamanSalah,

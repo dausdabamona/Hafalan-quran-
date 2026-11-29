@@ -29,6 +29,7 @@ const TABEL_BARU_K73: string[] = [
   'ejaanHadits',
   'usulanClaude',
   'alamatAyat',
+  'kekuatanAyat',
 ];
 export const PORT_BAWAAN = 47310;
 

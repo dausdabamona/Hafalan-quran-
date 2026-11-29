@@ -14,6 +14,7 @@ import {
   Sun,
   Sparkle,
   Translate,
+  Brain,
   MapTrifold,
   MagnifyingGlass,
 } from '@phosphor-icons/react';
@@ -36,6 +37,8 @@ export default function LayarLainnya({
   const item = [
     { judul: 'Sambung ayat', isi: 'Lanjutkan ayat sesudahnya', ikon: Link, hash: '#/sambung' },
     { judul: 'Tebak dari arti', isi: 'Tebak ayat dari maknanya', ikon: Translate, hash: '#/tebak-arti' },
+    // K-99: Ingat Berlapis.
+    { judul: 'Ingat berlapis', isi: 'Panggil ayat rapuh dari isyarat', ikon: Brain, hash: '#/ingat' },
     { judul: 'Cari', isi: "Kata di Al-Qur'an & Hadits", ikon: MagnifyingGlass, hash: '#/cari' },
     // K-97: alamat makna untuk hafalan lama.
     { judul: 'Tata Alamat', isi: 'Judul ayat & jembatan, Juz 30', ikon: MapTrifold, hash: '#/alamat' },

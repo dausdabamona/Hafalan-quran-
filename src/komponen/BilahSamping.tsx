@@ -12,6 +12,7 @@ import {
   ListChecks,
   Newspaper,
   Translate,
+  Brain,
   MapTrifold,
   MagnifyingGlass,
 } from '@phosphor-icons/react';
@@ -43,6 +44,7 @@ export default function BilahSamping({ layar }: { layar: NamaLayar }) {
     { judul: 'Murotal', hash: '#/murotal', ikon: ikon(Headphones), aktif: ['pilih-murotal', 'murotal'] },
     { judul: 'Sambung ayat', hash: '#/sambung', ikon: ikon(Link), aktif: ['sambung'] },
     { judul: 'Tebak dari arti', hash: '#/tebak-arti', ikon: ikon(Translate), aktif: ['tebak-arti'] },
+    { judul: 'Ingat berlapis', hash: '#/ingat', ikon: ikon(Brain), aktif: ['ingat'] },
     { judul: 'Cari', hash: '#/cari', ikon: ikon(MagnifyingGlass), aktif: ['cari'] },
     { judul: 'Tata Alamat', hash: '#/alamat', ikon: ikon(MapTrifold), aktif: ['daftar-alamat', 'alamat'] },
     ...(pengingatTersedia()

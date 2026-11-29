@@ -1,0 +1,164 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { cariSurah } from './data';
+import { db, simpanKoreksi, type KekuatanAyat, type Makna } from './db';
+import {
+  antreanHariIni,
+  hitungRapuh,
+  jenisIsyarat,
+  maknaPotongan,
+  muatIngat,
+  semuaButir,
+  setelahNilai,
+  simpanNilai,
+  sinyalRapuh,
+  TINGKAT_LULUS,
+  type ButirIngat,
+} from './ingat';
+
+const hafal = new Set(['112:1', '112:2', '112:3', '112:4']);
+const kekuatan = (k: string, x: Partial<KekuatanAyat>): KekuatanAyat => {
+  const [surah, ayat] = k.split(':').map(Number);
+  return {
+    kunci: k,
+    surah,
+    ayat,
+    tingkat: 0,
+    jatuhTempo: '2026-11-30',
+    terakhir: '2026-11-29',
+    jumlah: 0,
+    lupa: 0,
+    ...x,
+  };
+};
+
+describe('Ingat Berlapis — sinyal rapuh dan antrean (K-99)', () => {
+  it('hanya salah hafalan, sambungan tertukar, dan Perbaiki ayat yang membuat ayat rapuh', () => {
+    const s = sinyalRapuh(
+      hafal,
+      [
+        { surah: 112, ayat: 1, terakhir: '2026-11-20T10:00:00Z' },
+        { surah: 112, ayat: 2, terakhir: '2026-11-21T10:00:00Z', jenis: 'panjang' },
+        { surah: 113, ayat: 1, terakhir: '2026-11-21T10:00:00Z' }, // belum hafal
+      ],
+      [{ surah: 112, ayatAsal: 3, terakhir: '2026-11-22T08:00:00Z' }],
+      [{ surah: 112, ayat: 1, terakhir: '2026-11-25' }],
+    );
+    expect([...s.entries()].sort()).toEqual([
+      ['112:1', '2026-11-25'],
+      ['112:3', '2026-11-22'],
+    ]);
+  });
+
+  it('sinyal yang lebih baru dari penilaian terakhir mengembalikan ayat ke tingkat 0 hari ini', () => {
+    const peta = new Map([
+      ['112:1', kekuatan('112:1', { tingkat: 3, jatuhTempo: '2026-12-05', terakhir: '2026-11-20' })],
+      ['112:2', kekuatan('112:2', { tingkat: TINGKAT_LULUS, jatuhTempo: '', terakhir: '2026-11-20' })],
+      ['112:4', kekuatan('112:4', { tingkat: 2, jatuhTempo: '2026-11-28', terakhir: '2026-11-25' })],
+    ]);
+    const sinyal = new Map([
+      ['112:1', '2026-11-25'],
+      ['112:2', '2026-11-10'], // lebih lama dari penilaian: tetap lulus
+    ]);
+    const butir = semuaButir(hafal, peta, sinyal, '2026-11-29');
+    expect(butir.map((b) => [b.kunci, b.tingkat, b.rapuhBaru])).toEqual([
+      ['112:1', 0, true],
+      ['112:4', 2, false],
+    ]);
+    expect(antreanHariIni(butir, '2026-11-29')).toHaveLength(2);
+    expect(hitungRapuh(butir)).toBe(1);
+  });
+});
+
+describe('Ingat Berlapis — penilaian (K-99)', () => {
+  const butir = (x: Partial<ButirIngat> = {}): ButirIngat => ({
+    kunci: '112:1',
+    surah: 112,
+    ayat: 1,
+    tingkat: 0,
+    jatuhTempo: '2026-11-29',
+    rapuhBaru: true,
+    ...x,
+  });
+
+  it('Lancar naik bertahap 1–3–7–14 hari lalu lulus', () => {
+    let e = setelahNilai(butir(), undefined, 'lancar', '2026-11-29');
+    expect(e).toMatchObject({ tingkat: 1, jatuhTempo: '2026-11-30', jumlah: 1 });
+    const jadwal: [string, number, string][] = [
+      ['2026-11-30', 2, '2026-12-03'],
+      ['2026-12-03', 3, '2026-12-10'],
+      ['2026-12-10', 4, '2026-12-24'],
+      ['2026-12-24', 5, ''],
+    ];
+    for (const [hari, tingkat, tempo] of jadwal) {
+      e = setelahNilai(butir({ tingkat: e.tingkat, jatuhTempo: e.jatuhTempo, rapuhBaru: false }), e, 'lancar', hari);
+      expect([e.tingkat, e.jatuhTempo]).toEqual([tingkat, tempo]);
+    }
+  });
+
+  it('Lancar kedua di hari yang sama tidak menaikkan lagi; Ragu tetap; Lupa ke 0', () => {
+    const e = setelahNilai(butir(), undefined, 'lancar', '2026-11-29');
+    const lagi = setelahNilai(butir({ tingkat: 1, rapuhBaru: false }), e, 'lancar', '2026-11-29');
+    expect([lagi.tingkat, lagi.jatuhTempo, lagi.jumlah]).toEqual([1, '2026-11-30', 2]);
+    const ragu = setelahNilai(
+      butir({ tingkat: 3, rapuhBaru: false }),
+      kekuatan('112:1', { tingkat: 3 }),
+      'ragu',
+      '2026-11-29',
+    );
+    expect([ragu.tingkat, ragu.jatuhTempo]).toEqual([3, '2026-11-30']);
+    const lupa = setelahNilai(
+      butir({ tingkat: 3, rapuhBaru: false }),
+      kekuatan('112:1', { tingkat: 3 }),
+      'lupa',
+      '2026-11-29',
+    );
+    expect([lupa.tingkat, lupa.jatuhTempo, lupa.lupa]).toEqual([0, '2026-11-30', 1]);
+  });
+
+  it('isyarat bergilir makna → lafaz → alamat', () => {
+    expect(jenisIsyarat(undefined)).toBe('makna');
+    expect(jenisIsyarat(kekuatan('112:1', { jumlah: 1 }))).toBe('lafaz');
+    expect(jenisIsyarat(kekuatan('112:1', { jumlah: 2 }))).toBe('alamat');
+    expect(jenisIsyarat(kekuatan('112:1', { jumlah: 3 }))).toBe('makna');
+  });
+
+  it('makna sendiri didahulukan; potongan tanpa makna sendiri memakai arti bawaan', () => {
+    const ayat = cariSurah(112)!.ayat[0];
+    const sendiri: Makna = {
+      kunci: '112:1:0',
+      surah: 112,
+      ayat: 1,
+      segmen: 0,
+      isi: 'Katakanlah: Dialah Allah Yang Esa',
+      diubah: '',
+    };
+    const m = maknaPotongan(112, ayat, new Map([[sendiri.kunci, sendiri]]));
+    expect(m[0]).toEqual({ isi: 'Katakanlah: Dialah Allah Yang Esa', sendiri: true });
+    const bawaan = maknaPotongan(112, ayat, new Map());
+    expect(bawaan.every((x) => !x.sendiri && x.isi.length > 0)).toBe(true);
+  });
+});
+
+describe('Ingat Berlapis — database (K-99)', () => {
+  it('tanda salah dari murojaah memasukkan ayat ke antrean; penilaian tersimpan', async () => {
+    const hari = '2026-11-29';
+    await simpanKoreksi({ surah: 112, ayatAwal: 1, ayatAkhir: 4, tertukar: [], kataSalah: [], hari: '2026-11-27' });
+    await simpanKoreksi({
+      surah: 112,
+      ayatAwal: 1,
+      ayatAkhir: 4,
+      tertukar: [],
+      kataSalah: [{ ayat: 3, urutan: 1 }],
+      hari: '2026-11-28',
+    });
+    const d = await muatIngat(hari);
+    const antre = antreanHariIni(d.butir, hari);
+    expect(antre.map((b) => b.kunci)).toContain('112:3');
+    const b = antre.find((x) => x.kunci === '112:3')!;
+    await simpanNilai(b, 'lancar', hari);
+    expect(await db.kekuatanAyat.get('112:3')).toMatchObject({ tingkat: 1, jatuhTempo: '2026-11-30', terakhir: hari });
+    const lagi = await muatIngat(hari);
+    expect(antreanHariIni(lagi.butir, hari).map((x) => x.kunci)).not.toContain('112:3');
+  });
+});

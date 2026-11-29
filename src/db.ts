@@ -197,6 +197,18 @@ export interface AlamatAyat {
   dariUsulan?: string; // isi berasal dari usulan Claude (K-92)
 }
 
+// K-99: Ingat Berlapis — kekuatan per ayat (tingkat 0–4 berjarak, 5 = lulus). Ikut sinkron.
+export interface KekuatanAyat {
+  kunci: string; // "surah:ayat"
+  surah: number;
+  ayat: number;
+  tingkat: number;
+  jatuhTempo: string; // YYYY-MM-DD; kosong bila lulus
+  terakhir: string; // hari penilaian terakhir
+  jumlah: number; // berapa kali dinilai (juga menentukan giliran isyarat)
+  lupa: number; // berapa kali dinilai Lupa
+}
+
 // K-78: indeks pencarian — satu kata → urutan hadits yang memuatnya (urut naik).
 // K-92: usulan suntingan dari Claude (lewat MCP di versi Windows). Ikut sinkron dan cadangan.
 // Claude tidak pernah menulis langsung ke tabel tujuan; usulan ditinjau Firdaus di HP.
@@ -282,6 +294,7 @@ export type SakuDB = Dexie & {
   ejaanHadits: EntityTable<EjaanHadits, 'kunci'>;
   usulanClaude: EntityTable<UsulanClaude, 'kunci'>;
   alamatAyat: EntityTable<AlamatAyat, 'kunci'>;
+  kekuatanAyat: EntityTable<KekuatanAyat, 'kunci'>;
   meta: EntityTable<{ kunci: string; nilai: unknown }, 'kunci'>;
   /** true selama perubahan dari perangkat lain diterapkan (penanda waktu tidak diubah) */
   _terapkan?: boolean;
@@ -474,6 +487,9 @@ function siapkanSkema(db: SakuDB) {
 
   // Versi 19 (K-97): Tata Alamat — judul ayat dan jembatan, ikut sinkron.
   db.version(19).stores({ alamatAyat: 'kunci, surah, terimaMs' });
+
+  // Versi 20 (K-99): Ingat Berlapis — kekuatan per ayat, ikut sinkron.
+  db.version(20).stores({ kekuatanAyat: 'kunci, surah, jatuhTempo, terimaMs' });
 }
 
 // Penanda sinkron otomatis untuk setiap penulisan lokal (K-37).
@@ -521,6 +537,7 @@ export const TABEL_SINKRON = [
   'ejaanHadits',
   'usulanClaude',
   'alamatAyat',
+  'kekuatanAyat',
 ] as const;
 export type TabelSinkron = (typeof TABEL_SINKRON)[number];
 

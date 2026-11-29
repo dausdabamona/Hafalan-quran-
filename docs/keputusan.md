@@ -250,6 +250,15 @@ Rincian pengolahan data ada di [data/SUMBER.md](../data/SUMBER.md).
 - Lembar makna (dipakai layar surah, Hafalan baru, Hafal, murotal) dan lembar keterangan ayat: kotak **Usulan Claude** (`komponen/KotakUsulan.tsx`) dengan **Terima / Tolak / Salin ke kolom**; bentrok: **Pakai usulan Claude / Pakai versi HP**. Simpan sesudah "Salin ke kolom" = usulan diterima dengan isi gabungan (`terimaUsulan` dengan `isi`).
 - Uji: 3 uji baru (`usulanUntukBaris`, bentrok, `kunciUsulanSurah`) + uji klik di peramban (Terima makna; Salin ke kolom + Simpan keterangan).
 
+## Status K-99 Tahap 1 — Ingat Berlapis (29 Nov 2026)
+
+- `src/ingat.ts`: sinyal rapuh per ayat (tanda salah hafalan, sambungan tertukar, Perbaiki ayat; tanda panjang-pendek/salah sebut tidak dihitung), antrean hari ini (tingkat terendah dan jatuh tempo terlama di depan), penilaian **Lancar / Ragu / Lupa** dengan jarak ayat 1–1–3–7–14 hari lalu **lulus** (keluar antrean, kembali dijaga murojaah rukuk). Lancar dihitung paling banyak sekali sehari. Sinyal rapuh yang lebih baru daripada penilaian terakhir mengembalikan ayat ke tingkat 0.
+- Isyarat bergilir menurut jumlah penilaian: **makna → lafaz → alamat**. Makna memakai makna susunan sendiri; potongan yang belum punya makna sendiri memakai gabungan arti per kata dengan label **arti bawaan**. Alamat = nama surah + nomor ayat (+ judul Tata Alamat bila ada).
+- Tabel `kekuatanAyat` (Dexie versi 20) **ikut sinkron dan cadangan**; HP dan komputer perlu sama-sama diperbarui agar tabel ini tersinkron.
+- Layar **Ingat berlapis** (`#/ingat`, dari kartu di Hari ini, Lainnya, dan bilah samping): satu sesi paling banyak 20 kartu; ayat yang dinilai Lupa dipanggil lagi di sesi yang sama sesudah 3 kartu dengan isyarat lain. Kartu Hari ini menampilkan jumlah ayat yang dipanggil hari ini dan jumlah ayat rapuh (merah bila di atas 15).
+- Belum (Tahap 2–3): dua sesi harian & anggaran menit, penahan hafalan baru, satu front berjalan, ujian rukuk tanpa jatuh penuh, penyebaran jatuh tempo, pasangan ayat mirip. Antrean Perbaiki ayat K-62/K-86 masih berjalan seperti biasa.
+- Uji: 7 uji baru (`ingat.test.ts`) + uji tampilan di peramban (kartu Hari ini, isyarat makna, buka, Lupa → kartu diulang).
+
 ## Usulan arsitektur (belum dikunci)
 
 | Lapisan | Usulan | Alasan |

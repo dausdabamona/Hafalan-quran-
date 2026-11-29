@@ -38,7 +38,7 @@ import {
 import {
   ambilHafalan,
   ambilJadwal,
-  ambilPerbaikan,
+  ratakanJadwal,
   ambilMaknaSurah,
   ambilSyaratMantap,
   batalkanHafalanBaru,
@@ -56,7 +56,6 @@ import {
   ayatHafal,
   BATAS_ULANG_MALAM,
   daftarPemantapan,
-  daftarPerbaikanHariIni,
   daftarUlangHafalan,
   hafalanBaruTerakhir,
   hariIni,
@@ -151,7 +150,6 @@ export default function LayarHariIni() {
   const [tanda, setTanda] = useState<{ salah: TandaSalah[]; tertukar: TandaTertukar[] }>({ salah: [], tertukar: [] });
   const [target, setTarget] = useState<Target | null | undefined>(undefined);
   const [catatan, setCatatan] = useState<Record<string, 'hijau' | 'kuning'>>({});
-  const [perbaikan, setPerbaikan] = useState<EntriPerbaikan[]>([]);
   const [rekamanSalah, setRekamanSalah] = useState<AyatPerluPerbaikan[]>([]);
   const [syarat, setSyarat] = useState<number | null>(null); // K-88, dimuat dari setelan
   const [ingat, setIngat] = useState<RingkasIngat | null>(null); // K-99
@@ -160,14 +158,17 @@ export default function LayarHariIni() {
   useEffect(() => {
     ambilSyaratMantap().then(setSyarat);
     ambilHafalan().then(setHafalan);
-    ambilJadwal().then(setJadwal);
+    // K-99 (5): tumpukan jatuh tempo rukuk lama diratakan dulu (paling banyak 5 per hari).
+    ratakanJadwal(hari)
+      .catch(() => 0)
+      .then(() => ambilJadwal())
+      .then(setJadwal);
     db.sesi.toArray().then(setSesi);
     Promise.all([db.tandaSalah.toArray(), db.tandaTertukar.toArray()]).then(([salah, tertukar]) =>
       setTanda({ salah, tertukar }),
     );
     ambilTarget().then((t) => setTarget(t ?? null));
     ambilCatatanHari().then(setCatatan);
-    ambilPerbaikan().then(setPerbaikan);
     ayatPerluPerbaikan(hari).then(setRekamanSalah);
     ringkasIngat(hari).then(setIngat);
   }, [versi]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -441,7 +442,9 @@ export default function LayarHariIni() {
 
         <KartuIngat ingat={ingat} />
 
-        <KartuPerbaikan daftar={daftarPerbaikanHariIni(perbaikan, hari)} rekamanSalah={rekamanSalah} hari={hari} />
+        {/* K-99 (1): jadwal "Perbaiki ayat" K-62 dilebur ke Ingat berlapis; yang tampil di sini hanya
+            rekaman terakhir yang masih salah (K-86). */}
+        <KartuPerbaikan daftar={[]} rekamanSalah={rekamanSalah} hari={hari} />
 
         <PerluPerhatian hafal={hafal} tandaSalah={tanda.salah} tertukar={tanda.tertukar} />
 

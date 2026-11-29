@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { cariSurah } from './data';
 import { db, simpanKoreksi, type KekuatanAyat, type Makna } from './db';
 import {
+  cariPasangan,
+  kataPolos,
+  skorMirip,
   ambilSetelanIngat,
   antreanHariIni,
   menitSesi,
@@ -226,5 +229,35 @@ describe('Ingat Berlapis Tahap 2 — dua sesi, anggaran, penahan (K-99)', () => 
     expect(r.tahanBaru).toBe(true);
     await simpanSetelanIngat({ batasRapuh: 15 });
     expect((await ringkasIngat('2026-11-29', 'pagi')).tahanBaru).toBe(false);
+  });
+});
+
+describe('Ingat Berlapis Tahap 3 — pasangan ayat mirip (K-99)', () => {
+  const teks = (s: number, a: number) =>
+    kataPolos(
+      cariSurah(s)!
+        .ayat[a - 1].kata.map((k) => k.teks)
+        .join(' '),
+    );
+
+  it('pasangan dari kemiripan teks: lautan sujjirat ↔ fujjirat, Ash-Sharh 5 ↔ 6', () => {
+    const hafal = new Set(['81:6', '82:3', '94:5', '94:6', '112:1', '114:1']);
+    expect(cariPasangan(81, 6, hafal, [], teks)).toMatchObject({ surah: 82, ayat: 3, sumber: 'mirip' });
+    expect(cariPasangan(94, 6, hafal, [], teks)).toMatchObject({ surah: 94, ayat: 5 });
+    expect(cariPasangan(112, 1, hafal, [], teks)).toBeNull();
+  });
+
+  it('sambungan tertukar milik sendiri didahulukan', () => {
+    const hafal = new Set(['78:4', '78:5', '78:7', '78:8']);
+    // Sesudah ayat 4 terbaca ayat 7, padahal seharusnya ayat 5.
+    const t = [{ surah: 78, ayatAsal: 4, ayatKeliru: 7 }];
+    expect(cariPasangan(78, 5, hafal, t, teks)).toEqual({ surah: 78, ayat: 7, sumber: 'tertukar' });
+    expect(cariPasangan(78, 7, hafal, t, teks)).toEqual({ surah: 78, ayat: 5, sumber: 'tertukar' });
+  });
+
+  it('giliran alamat menjadi pembeda bila ada pasangan', () => {
+    expect(jenisIsyarat(kekuatan('81:6', { jumlah: 2 }), true)).toBe('pembeda');
+    expect(jenisIsyarat(kekuatan('81:6', { jumlah: 0 }), true)).toBe('makna');
+    expect(skorMirip(['a', 'b'], ['a', 'b'])).toBeCloseTo(1.5);
   });
 });

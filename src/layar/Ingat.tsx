@@ -3,12 +3,14 @@ import { ArrowCounterClockwise, Check, Eye, Question } from '@phosphor-icons/rea
 import { gulirKe } from '../komponen/gulir';
 import Kepala from '../komponen/Kepala';
 import TeksAyat from '../komponen/TeksAyat';
+import type { Ayat, Kata } from '../data';
 import {
   ambilSetelanIngat,
   antreanHariIni,
   menitSesi,
   sesiSaatIni,
   hitungRapuh,
+  kataPolos,
   KARTU_PER_SESI,
   muatIngat,
   SELA_ULANG_LUPA,
@@ -28,7 +30,55 @@ const PERINTAH: Record<JenisIsyarat, { label: string; perintah: string }> = {
   makna: { label: 'Dari makna', perintah: 'Ucapkan lafaz ayat ini dari hafalan, lalu buka untuk memeriksa.' },
   lafaz: { label: 'Dari lafaz', perintah: 'Sebutkan maknanya dalam hati atau lisan, lalu buka untuk memeriksa.' },
   alamat: { label: 'Dari alamat', perintah: 'Ucapkan ayat pada alamat ini dari hafalan, lalu buka untuk memeriksa.' },
+  pembeda: {
+    label: 'Pembeda',
+    perintah: 'Dua ayat ini mirip. Ucapkan keduanya dari hafalan sesuai alamatnya, lalu buka dan perhatikan bedanya.',
+  },
 };
+
+// K-99 Tahap 3: kata yang tidak ada di ayat pasangannya ditandai agar bedanya terlihat.
+function kelasBeda(lain: Ayat) {
+  const ada = new Set(kataPolos(lain.kata.map((x) => x.teks).join(' ')));
+  return (k: Kata) => (kataPolos(k.teks).some((x) => !ada.has(x)) ? 'kata-beda' : '');
+}
+
+function DuaAlamat({ k }: { k: KartuIngat }) {
+  const p = k.pasangan!;
+  const satu = { nama: k.surah.nama, ayat: k.ayat.ayat };
+  const dua = { nama: p.surah.nama, ayat: p.ayat.ayat };
+  const urut = p.dulu ? [dua, satu] : [satu, dua];
+  return (
+    <div className="arti-soal">
+      <p className="kicker">Dua alamat{p.sumber === 'tertukar' && <span className="redup"> · pernah tertukar</span>}</p>
+      {urut.map((x, n) => (
+        <p key={`${x.nama}:${x.ayat}`} className="hasil-besar">
+          {n + 1}. {x.nama} · ayat {x.ayat}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function BukaPembeda({ k }: { k: KartuIngat }) {
+  const p = k.pasangan!;
+  const daftar = [
+    { surah: k.surah, ayat: k.ayat, lain: p.ayat },
+    { surah: p.surah, ayat: p.ayat, lain: k.ayat },
+  ];
+  if (p.dulu) daftar.reverse();
+  return (
+    <>
+      {daftar.map((x) => (
+        <div key={`${x.surah.nomor}:${x.ayat.ayat}`} className="ayat-pembeda">
+          <p className="label-ayat kicker">
+            {x.surah.nama} · ayat {x.ayat.ayat}
+          </p>
+          <TeksAyat ayat={x.ayat} kelasKata={kelasBeda(x.lain)} />
+        </div>
+      ))}
+    </>
+  );
+}
 
 function DaftarMakna({ makna }: { makna: MaknaPotongan[] }) {
   const bawaan = makna.some((m) => !m.sendiri);
@@ -81,7 +131,7 @@ export default function LayarIngat() {
       setBatasMs(menitSesi(setelan.anggaran) * 60_000);
       const antrean = antreanHariIni(d.butir, hari);
       setInfo({ jatuhTempo: antrean.length, rapuh: hitungRapuh(d.butir) });
-      setKartu(await susunKartu(antrean.slice(0, KARTU_PER_SESI), d.kekuatan));
+      setKartu(await susunKartu(antrean.slice(0, KARTU_PER_SESI), d.kekuatan, d.hafal));
     })();
   }, []);
 
@@ -110,7 +160,7 @@ export default function LayarIngat() {
       const ulang: KartuIngat = {
         ...kini!,
         butir: { ...kini!.butir, tingkat: e.tingkat, jatuhTempo: e.jatuhTempo, rapuhBaru: false },
-        isyarat: kini!.isyarat === 'makna' ? 'alamat' : 'makna',
+        isyarat: kini!.isyarat === 'makna' ? (kini!.pasangan ? 'pembeda' : 'alamat') : 'makna',
       };
       setKartu((k) => {
         const salin = [...k!];
@@ -182,15 +232,22 @@ export default function LayarIngat() {
             </div>
           )}
           {kini.isyarat === 'alamat' && <Alamat k={kini} />}
+          {kini.isyarat === 'pembeda' && <DuaAlamat k={kini} />}
 
           <p className="status-ayat">{PERINTAH[kini.isyarat].perintah}</p>
 
           {tahap === 'periksa' ? (
             <div className="ayat kini" ref={refJawaban}>
-              <p className="label-ayat kicker">
-                {kini.surah.nama} · ayat {kini.ayat.ayat}
-              </p>
-              {kini.isyarat !== 'lafaz' && <TeksAyat ayat={kini.ayat} />}
+              {kini.isyarat === 'pembeda' ? (
+                <BukaPembeda k={kini} />
+              ) : (
+                <>
+                  <p className="label-ayat kicker">
+                    {kini.surah.nama} · ayat {kini.ayat.ayat}
+                  </p>
+                  {kini.isyarat !== 'lafaz' && <TeksAyat ayat={kini.ayat} />}
+                </>
+              )}
               {kini.isyarat !== 'makna' && <DaftarMakna makna={kini.makna} />}
             </div>
           ) : (

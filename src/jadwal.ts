@@ -272,8 +272,9 @@ export function setelahKoreksiPotongan(
   if (lama?.sabaqLancar) {
     // Potongan yang sudah hafal diulang: kesalahan menurunkan jadwal rukuknya.
     // K-88: sekaligus menjadi pemantapan bila potongan ini belum mantap.
+    // K-99 (1): rukuk berjarak paling jauh turun satu tingkat; ayat yang salah masuk Ingat berlapis.
     hasil.hafalan = { ...lama, terakhir: hari, ...catatMantap(lama, lancar, hari) };
-    if (!lancar && j) hasil.jadwal.push(turunkanJadwal(j, hari));
+    if (!lancar && j) hasil.jadwal.push(j.lengkap || j.sebagian ? turunSatuTingkat(j, hari) : turunkanJadwal(j, hari));
     return hasil;
   }
 
@@ -337,11 +338,12 @@ export function turunSatuTingkat(j: EntriJadwal, hari: string): EntriJadwal {
 
 // Sesudah murojaah satu rukuk. Null bila jadwal tidak berubah.
 // `hasil` boleh boolean (lancar / tidak) atau mutu K-62; false = kesalahan besar.
+// K-99 (1): murojaah rukuk berjarak = ujian; kesalahan kecil maupun besar hanya menurunkan satu
+// tingkat, ayat yang salah dilatih sendiri lewat Ingat berlapis.
 export function setelahMurojaahRukuk(j: EntriJadwal, hasil: boolean | MutuMurojaah, hari: string): EntriJadwal | null {
   const mutu: MutuMurojaah = typeof hasil === 'boolean' ? (hasil ? 'lancar' : 'besar') : hasil;
   if (!j.lengkap && !j.sebagian) return { ...j, terakhir: hari, jatuhTempo: tambahHari(hari, 1) };
-  if (mutu === 'besar') return turunkanJadwal(j, hari);
-  if (mutu === 'kecil') return turunSatuTingkat(j, hari);
+  if (mutu !== 'lancar') return turunSatuTingkat(j, hari);
   if (j.jatuhTempo > hari) return null;
   const tingkat = Math.min(j.tingkat + 1, JARAK_HARI.length - 1);
   return { ...j, tingkat, jatuhTempo: tambahHari(hari, JARAK_HARI[tingkat]), terakhir: hari };
@@ -754,4 +756,76 @@ export function daftarPerbaikanHariIni(semua: EntriPerbaikan[], hari: string): E
     .sort((a, b) =>
       a.jatuhTempo !== b.jatuhTempo ? (a.jatuhTempo < b.jatuhTempo ? -1 : 1) : a.surah - b.surah || a.ayat - b.ayat,
     );
+}
+
+// ---------- Penyebaran jatuh tempo rukuk lama (K-99 butir 5) ----------
+
+export const BATAS_LAMA_PER_HARI = 5;
+export const GESER_MAKS = 3;
+
+const lamaBerjarak = (j: EntriJadwal) => (j.lengkap || !!j.sebagian) && JARAK_HARI[j.tingkat] >= 14;
+
+// Hari pengganti terdekat yang masih punya tempat (mundur dulu, lalu maju), paling jauh GESER_MAKS hari
+// dan tidak sebelum besok. Tanpa tempat → tetap di hari aslinya.
+export function sebarTempo(
+  tempo: string,
+  beban: Map<string, number>,
+  hari: string,
+  batas = BATAS_LAMA_PER_HARI,
+  geser = GESER_MAKS,
+): string {
+  if ((beban.get(tempo) ?? 0) < batas) return tempo;
+  const paling = tambahHari(hari, 1);
+  for (let d = 1; d <= geser; d++) {
+    const mundur = tambahHari(tempo, -d);
+    if (mundur >= paling && (beban.get(mundur) ?? 0) < batas) return mundur;
+    const maju = tambahHari(tempo, d);
+    if ((beban.get(maju) ?? 0) < batas) return maju;
+  }
+  return tempo;
+}
+
+// Beban rukuk lama per hari jatuh tempo (yang belum lewat).
+export function bebanLama(jadwal: Iterable<EntriJadwal>, hari: string, kecuali?: number): Map<string, number> {
+  const beban = new Map<string, number>();
+  for (const j of jadwal) {
+    if (j.nomor === kecuali || !lamaBerjarak(j) || j.jatuhTempo <= hari) continue;
+    beban.set(j.jatuhTempo, (beban.get(j.jatuhTempo) ?? 0) + 1);
+  }
+  return beban;
+}
+
+// Menempatkan satu jadwal rukuk lama yang baru dihitung agar tidak menumpuk.
+export function tempatkanLama(j: EntriJadwal, jadwal: Iterable<EntriJadwal>, hari: string): EntriJadwal {
+  if (!lamaBerjarak(j) || j.jatuhTempo <= hari) return j;
+  const tempo = sebarTempo(j.jatuhTempo, bebanLama(jadwal, hari, j.nomor), hari);
+  return tempo === j.jatuhTempo ? j : { ...j, jatuhTempo: tempo };
+}
+
+// Meratakan tumpukan yang sudah ada: rukuk lama yang melebihi batas di satu hari digeser.
+// Yang bernomor besar digeser lebih dulu agar hasilnya pasti di semua perangkat.
+export function ratakanJadwalLama(jadwal: Map<number, EntriJadwal>, hari: string): EntriJadwal[] {
+  const semua = [...jadwal.values()];
+  const beban = bebanLama(semua, hari);
+  const perHari = new Map<string, EntriJadwal[]>();
+  for (const j of semua) {
+    if (!lamaBerjarak(j) || j.jatuhTempo <= hari) continue;
+    perHari.set(j.jatuhTempo, [...(perHari.get(j.jatuhTempo) ?? []), j]);
+  }
+  const hasil: EntriJadwal[] = [];
+  for (const tempo of [...perHari.keys()].sort()) {
+    const daftar = perHari.get(tempo)!.sort((a, b) => b.nomor - a.nomor);
+    while ((beban.get(tempo) ?? 0) > BATAS_LAMA_PER_HARI && daftar.length) {
+      const j = daftar.shift()!;
+      beban.set(tempo, beban.get(tempo)! - 1);
+      const baru = sebarTempo(tempo, beban, hari);
+      if (baru === tempo) {
+        beban.set(tempo, beban.get(tempo)! + 1);
+        break;
+      }
+      beban.set(baru, (beban.get(baru) ?? 0) + 1);
+      hasil.push({ ...j, jatuhTempo: baru });
+    }
+  }
+  return hasil;
 }

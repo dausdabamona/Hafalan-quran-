@@ -1,5 +1,6 @@
 import { cariSurah, segmenAyat, type Ayat, type Surah } from './data';
-import { ambilHafalan, db, type AlamatAyat, type KekuatanAyat, type Makna } from './db';
+import { ambilHafalan, db, type AlamatAyat, type KekuatanAyat, type Makna, type TandaTertukar } from './db';
+import { arabPolos } from './hadits';
 import { ayatHafal, hariIni, tambahHari, type EntriPerbaikan } from './jadwal';
 
 // K-99 Ingat Berlapis (Tahap 1): satuan ulang = ayat. Ayat rapuh dipanggil dari isyarat
@@ -29,8 +30,9 @@ export function sesiSaatIni(d: Date = new Date()): SesiIngat {
 export const SELA_ULANG_LUPA = 3;
 
 export type NilaiIngat = 'lancar' | 'ragu' | 'lupa';
-export type JenisIsyarat = 'makna' | 'lafaz' | 'alamat';
+export type JenisIsyarat = 'makna' | 'lafaz' | 'alamat' | 'pembeda';
 export const URUTAN_ISYARAT: JenisIsyarat[] = ['makna', 'lafaz', 'alamat'];
+export const SKOR_MIRIP = 0.6;
 
 export function kunciAyat(surah: number, ayat: number): string {
   return `${surah}:${ayat}`;
@@ -188,8 +190,83 @@ function hitungNilai(b: ButirIngat, e: KekuatanAyat | undefined, nilai: NilaiIng
 }
 
 // Isyarat bergilir: makna → lafaz → alamat menurut jumlah penilaian ayat itu.
-export function jenisIsyarat(e: KekuatanAyat | undefined): JenisIsyarat {
-  return URUTAN_ISYARAT[(e?.jumlah ?? 0) % URUTAN_ISYARAT.length];
+// K-99 Tahap 3: ayat yang punya pasangan mirip memakai giliran alamat untuk latihan pembeda.
+export function jenisIsyarat(e: KekuatanAyat | undefined, punyaPasangan = false): JenisIsyarat {
+  const j = URUTAN_ISYARAT[(e?.jumlah ?? 0) % URUTAN_ISYARAT.length];
+  return j === 'alamat' && punyaPasangan ? 'pembeda' : j;
+}
+
+// ---------- Pasangan ayat mirip (K-99 Tahap 3, K-97 butir 3) ----------
+
+export function kataPolos(teks: string): string[] {
+  return arabPolos(teks)
+    .replace(/[^\u0621-\u064A\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+// Skor kemiripan dua ayat: Jaccard kata + 0,25 per kata awal yang sama (paling banyak 3).
+export function skorMirip(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return 0;
+  const sa = new Set(a);
+  const sb = new Set(b);
+  let sama = 0;
+  for (const k of sa) if (sb.has(k)) sama++;
+  const jaccard = sama / (sa.size + sb.size - sama);
+  let awal = 0;
+  while (awal < 3 && awal < a.length && awal < b.length && a[awal] === b[awal]) awal++;
+  return jaccard + 0.25 * awal;
+}
+
+export interface Pasangan {
+  surah: number;
+  ayat: number;
+  sumber: 'tertukar' | 'mirip';
+}
+
+// Pasangan ayat untuk latihan pembeda. Sambungan tertukar milik Firdaus didahulukan:
+// di sambungan sesudah ayatAsal terbaca ayatKeliru, padahal seharusnya ayatAsal+1.
+export function cariPasangan(
+  surah: number,
+  ayat: number,
+  hafal: Set<string>,
+  tertukar: Pick<TandaTertukar, 'surah' | 'ayatAsal' | 'ayatKeliru'>[],
+  teks: (s: number, a: number) => string[] | undefined,
+): Pasangan | null {
+  for (const t of tertukar) {
+    if (t.surah !== surah || !t.ayatKeliru) continue;
+    const benar = t.ayatAsal + 1;
+    const lain = ayat === benar ? t.ayatKeliru : ayat === t.ayatKeliru ? benar : 0;
+    if (lain && lain !== ayat && hafal.has(kunciAyat(surah, lain))) return { surah, ayat: lain, sumber: 'tertukar' };
+  }
+  const sendiri = teks(surah, ayat);
+  if (!sendiri || sendiri.length < 2) return null;
+  let terbaik: Pasangan | null = null;
+  let skor = SKOR_MIRIP - 1e-9; // skor sama dengan ambang sudah dihitung mirip
+  for (const k of hafal) {
+    const [s, a] = k.split(':').map(Number);
+    if (s === surah && a === ayat) continue;
+    const lain = teks(s, a);
+    if (!lain || lain.length < 2) continue;
+    const n = skorMirip(sendiri, lain);
+    if (n > skor) {
+      skor = n;
+      terbaik = { surah: s, ayat: a, sumber: 'mirip' };
+    }
+  }
+  return terbaik;
+}
+
+const cacheKata = new Map<string, string[]>();
+function kataAyat(s: number, a: number): string[] | undefined {
+  const k = kunciAyat(s, a);
+  if (!cacheKata.has(k)) {
+    const ay = cariSurah(s)?.ayat[a - 1];
+    if (!ay) return undefined;
+    // Kata ayat saja (tanpa basmalah di ayat pertama surah).
+    cacheKata.set(k, kataPolos(ay.kata.map((x) => x.teks).join(' ')));
+  }
+  return cacheKata.get(k);
 }
 
 // ---------- Makna potongan ----------
@@ -252,11 +329,18 @@ export interface KartuIngat {
   surah: Surah;
   ayat: Ayat;
   isyarat: JenisIsyarat;
+  pasangan?: { surah: Surah; ayat: Ayat; sumber: Pasangan['sumber']; dulu: boolean };
   makna: MaknaPotongan[];
   judul?: string; // judul ayat Tata Alamat (K-97)
 }
 
-export async function susunKartu(butir: ButirIngat[], kekuatan: Map<string, KekuatanAyat>): Promise<KartuIngat[]> {
+export async function susunKartu(
+  butir: ButirIngat[],
+  kekuatan: Map<string, KekuatanAyat>,
+  hafal: Set<string> = new Set(),
+  acak: () => number = Math.random,
+): Promise<KartuIngat[]> {
+  const tertukar = await db.tandaTertukar.toArray();
   const hasil: KartuIngat[] = [];
   for (const b of butir) {
     const surah = cariSurah(b.surah);
@@ -266,11 +350,16 @@ export async function susunKartu(butir: ButirIngat[], kekuatan: Map<string, Keku
       db.makna.where('[surah+ayat]').equals([b.surah, b.ayat]).toArray(),
       db.alamatAyat.get(`${b.surah}:${b.ayat}:judul`) as Promise<AlamatAyat | undefined>,
     ]);
+    const p = cariPasangan(b.surah, b.ayat, hafal, tertukar, kataAyat);
+    const sp = p ? cariSurah(p.surah) : undefined;
+    const ap = p ? sp?.ayat[p.ayat - 1] : undefined;
+    const pasangan = p && sp && ap ? { surah: sp, ayat: ap, sumber: p.sumber, dulu: acak() < 0.5 } : undefined;
     hasil.push({
       butir: b,
       surah,
       ayat,
-      isyarat: jenisIsyarat(kekuatan.get(b.kunci)),
+      isyarat: jenisIsyarat(kekuatan.get(b.kunci), !!pasangan),
+      pasangan,
       makna: maknaPotongan(b.surah, ayat, new Map(makna.map((m) => [m.kunci, m]))),
       judul: judul?.isi,
     });

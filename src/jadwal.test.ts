@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { cariRukuk, rukukAyat, rukukSurah } from './data';
 import {
+  JARAK_HARI,
   potonganBerikut,
+  ratakanJadwalLama,
+  sebarTempo,
   rukukBerjalan,
   adaTandaLama,
   ayatHafal,
@@ -102,15 +105,15 @@ describe('jadwal per rukuk (K-23)', () => {
     expect(k.jadwal.size).toBe(0);
   });
 
-  it('kesalahan saat murojaah rukuk lengkap mengembalikan ke jarak 1 hari (P-03)', () => {
+  it('kesalahan saat murojaah rukuk lengkap hanya turun satu tingkat (K-99, menggantikan P-03)', () => {
     const k = baru();
     for (let i = 0; i < 12; i++) jalaniHari(k, tambahHari(AWAL, i));
     const j = k.jadwal.get(1)!;
     expect(j.tingkat).toBeGreaterThan(0);
     const hari = tambahHari(AWAL, 12);
     const b = setelahMurojaahRukuk(j, false, hari)!;
-    expect(b.tingkat).toBe(0);
-    expect(b.jatuhTempo).toBe(tambahHari(hari, 1));
+    expect(b.tingkat).toBe(j.tingkat - 1);
+    expect(b.jatuhTempo).toBe(tambahHari(hari, JARAK_HARI[j.tingkat - 1]));
   });
 
   it('hari terlewat: tanggungan menumpuk, yang paling lama terlambat di atas (P-05)', () => {
@@ -218,13 +221,13 @@ describe('hafalan lama (K-27)', () => {
     expect(daftarUlangHafalan(k.jadwal, AWAL)).toHaveLength(10);
   });
 
-  it('murojaah pertama: lancar → 30 hari; salah → 1 hari', () => {
+  it('murojaah pertama: lancar → 30 hari; salah → turun satu tingkat ke 7 hari (K-99)', () => {
     const k = baru();
     tandai(k, [517, 518]);
     const a = setelahMurojaahRukuk(k.jadwal.get(517)!, true, AWAL)!;
     expect(selisihHari(AWAL, a.jatuhTempo)).toBe(30);
     const b = setelahMurojaahRukuk(k.jadwal.get(518)!, false, AWAL)!;
-    expect(selisihHari(AWAL, b.jatuhTempo)).toBe(1);
+    expect(selisihHari(AWAL, b.jatuhTempo)).toBe(7);
   });
 
   it('rukuk yang sudah hafal lewat hafalan baru tidak ditandai ulang; batal tanda mengembalikan', () => {
@@ -328,5 +331,45 @@ describe('satu front berjalan (K-99 butir 5)', () => {
       status: 'baru',
       potongan: { surah: 67, ayatAwal: 18 },
     });
+  });
+});
+
+describe('penyebaran jatuh tempo rukuk lama (K-99 butir 5)', () => {
+  const lama = (nomor: number, jatuhTempo: string) => ({
+    nomor,
+    lengkap: true,
+    tingkat: 4,
+    jatuhTempo,
+    mulai: '2026-10-01',
+    terakhir: '2026-11-01',
+  });
+
+  it('hari penuh → hari terdekat yang masih kosong, tidak sebelum besok', () => {
+    const beban = new Map([
+      ['2026-12-14', 5],
+      ['2026-12-13', 5],
+    ]);
+    expect(sebarTempo('2026-12-10', beban, '2026-11-29')).toBe('2026-12-10');
+    expect(sebarTempo('2026-12-14', beban, '2026-11-29')).toBe('2026-12-15');
+    expect(sebarTempo('2026-11-30', new Map([['2026-11-30', 5]]), '2026-11-29')).toBe('2026-12-01');
+  });
+
+  it('14 rukuk di satu hari diratakan menjadi paling banyak 5 per hari dalam ±3 hari', () => {
+    const jadwal = new Map(Array.from({ length: 14 }, (_, i) => [500 + i, lama(500 + i, '2026-12-14')]));
+    const ubah = ratakanJadwalLama(jadwal, '2026-11-29');
+    for (const u of ubah) jadwal.set(u.nomor, u);
+    const perHari = new Map<string, number>();
+    for (const j of jadwal.values()) perHari.set(j.jatuhTempo, (perHari.get(j.jatuhTempo) ?? 0) + 1);
+    expect(Math.max(...perHari.values())).toBeLessThanOrEqual(5);
+    expect([...perHari.keys()].every((h) => h >= '2026-12-11' && h <= '2026-12-17')).toBe(true);
+    // Dijalankan ulang tidak mengubah apa pun (pasti di semua perangkat).
+    expect(ratakanJadwalLama(jadwal, '2026-11-29')).toHaveLength(0);
+  });
+
+  it('rukuk dekat (jarak di bawah 14 hari) tidak digeser', () => {
+    const jadwal = new Map(
+      Array.from({ length: 8 }, (_, i) => [600 + i, { ...lama(600 + i, '2026-12-02'), tingkat: 1 }]),
+    );
+    expect(ratakanJadwalLama(jadwal, '2026-11-29')).toHaveLength(0);
   });
 });

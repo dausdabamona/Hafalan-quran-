@@ -269,6 +269,14 @@ Rincian pengolahan data ada di [data/SUMBER.md](../data/SUMBER.md).
 - Belum (Tahap 3): ujian rukuk tanpa jatuh penuh, peleburan Perbaiki ayat, penyebaran jatuh tempo rukuk lama (≤5 per hari), latihan pasangan ayat mirip.
 - Uji: 6 uji baru (dua sesi, setelan, penahan, satu front) + uji tampilan di peramban.
 
+## Status K-99 Tahap 3 — ujian rukuk, peleburan Perbaiki ayat, penyebaran, pembeda (29 Nov 2026)
+
+- **Ujian rukuk tanpa jatuh penuh**: murojaah rukuk berjarak (lengkap atau hafalan lama sebagian) yang ada salahnya — kecil maupun ≥5% — kini **hanya turun satu tingkat** (mis. 30 → 14 hari, paling bawah 1 hari). Berlaku juga untuk koreksi ulang potongan dari layar Surah, murojaah yang dihentikan di tengah (K-53), dan sambungan tertukar di latihan Sambung ayat. Menggantikan P-03 dan aturan ≥5% K-62 untuk rukuk berjarak. Rukuk berjalan tetap diulang setiap hari.
+- **Perbaiki ayat dilebur**: kesalahan murojaah tidak lagi membuat jadwal "Perbaiki ayat" (K-62); ayat yang salah masuk antrean Ingat berlapis lewat tanda salah/tertukarnya. Layar Koreksi menyebut ayat itu. Jadwal perbaikan lama tidak lagi tampil di Hari ini (tetap terbaca sebagai sinyal rapuh dan tetap bisa dituntaskan lewat alur lama); kartu Perbaiki ayat kini hanya memuat ayat yang **rekaman terakhirnya masih salah** (K-86).
+- **Penyebaran jatuh tempo**: paling banyak **5 rukuk lama** (jarak 14/30 hari) jatuh tempo pada satu hari. Rukuk yang melebihi digeser ke hari terdekat yang masih ada tempat, mundur dulu lalu maju, paling jauh 3 hari dan tidak sebelum besok. Diterapkan saat jadwal baru dihitung sesudah murojaah, dan tumpukan yang sudah ada diratakan sekali tiap Hari ini dibuka (rukuk bernomor besar digeser lebih dulu agar hasilnya sama di semua perangkat).
+- **Latihan pembeda ayat mirip**: ayat dalam antrean yang punya pasangan memakai giliran isyarat alamat untuk **Pembeda** — dua alamat tampil (urutan diacak), keduanya diucapkan dari hafalan, lalu kedua teks dibuka dengan kata yang berbeda digaris bawahi oranye. Pasangan: sambungan tertukar milik Firdaus (ayat seharusnya ↔ ayat yang terbaca keliru) lebih dulu; bila tidak ada, ayat hafal lain yang paling mirip teksnya (Jaccard kata + 0,25 per kata awal yang sama, ambang 0,6; basmalah tidak dihitung). Ayat yang dinilai Lupa diulang di sesi yang sama dengan isyarat pembeda bila ada pasangan.
+- Uji: 191 uji (6 uji lama disesuaikan ke aturan K-99, 7 uji baru) + uji tampilan Pembeda di peramban.
+
 ## Usulan arsitektur (belum dikunci)
 
 | Lapisan | Usulan | Alasan |

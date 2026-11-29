@@ -5913,3 +5913,14 @@ button.judul-juz.buka-juz {
   flex-direction: row;
   justify-content: space-between;
 }
+
+/* K-99 Tahap 3: latihan pembeda ayat mirip — kata yang tidak ada di ayat pasangannya */
+.ayat-pembeda + .ayat-pembeda {
+  margin-top: var(--space-4, 16px);
+}
+.teks-ayat .kata.kata-beda {
+  color: var(--color-oranye);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}

@@ -43,8 +43,8 @@ describe('jadwal rukuk sesudah murojaah (K-62)', () => {
     expect(b.tingkat).toBe(0);
     expect(b.jatuhTempo).toBe(tambahHari(H, 1));
   });
-  it('kesalahan besar kembali ke 1 hari; lancar naik', () => {
-    expect(setelahMurojaahRukuk(rukuk(4), 'besar', H)!.jatuhTempo).toBe(tambahHari(H, 1));
+  it('kesalahan besar hanya turun satu tingkat (K-99); lancar naik', () => {
+    expect(setelahMurojaahRukuk(rukuk(4), 'besar', H)!.jatuhTempo).toBe(tambahHari(H, 14));
     expect(setelahMurojaahRukuk(rukuk(2), 'lancar', H)!.tingkat).toBe(3);
   });
   it('rukuk berjalan tetap harian walau salah kecil', () => {
@@ -55,7 +55,9 @@ describe('jadwal rukuk sesudah murojaah (K-62)', () => {
 
 describe('perbaiki ayat (K-62)', () => {
   it('ayat salah dan ayat asal sambungan tertukar, tanpa ganda', () => {
-    expect(ayatPerbaikan([{ ayat: 9 }, { ayat: 3 }, { ayat: 9 }], [{ ayatAsal: 3 }, { ayatAsal: 12 }])).toEqual([3, 9, 12]);
+    expect(ayatPerbaikan([{ ayat: 9 }, { ayat: 3 }, { ayat: 9 }], [{ ayatAsal: 3 }, { ayatAsal: 12 }])).toEqual([
+      3, 9, 12,
+    ]);
   });
   it('besok dan lusa, lalu selesai', () => {
     let e = mulaiPerbaikan(67, 9, 1, H);

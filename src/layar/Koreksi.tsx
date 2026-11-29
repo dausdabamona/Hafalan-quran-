@@ -532,18 +532,14 @@ function PesanAturan({ hasil }: { hasil: HasilSimpan }) {
   if (!hasil.mutu || hasil.mutu === 'lancar' || !hasil.jumlahKata) return null;
   const bobot = hasil.kataSalah + hasil.sambunganTertukar;
   const persen = ((bobot / hasil.jumlahKata) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 });
-  if (hasil.mutu === 'kecil')
-    return (
-      <p className="pesan-aturan">
-        Kesalahan kecil: {bobot} dari {hasil.jumlahKata} kata ({persen}%). Rukuk turun satu tingkat
-        {hasil.ayatDiperbaiki?.length
-          ? `, dan ayat ${hasil.ayatDiperbaiki.join(', ')} masuk "Perbaiki ayat" besok dan lusa.`
-          : '.'}
-      </p>
-    );
+  // K-99 (1): rukuk berjarak paling jauh turun satu tingkat; ayat yang salah masuk Ingat berlapis.
+  const ayat = hasil.ayatDiperbaiki ?? [];
   return (
-    <p className="pesan-aturan besar">
-      {bobot} dari {hasil.jumlahKata} kata ({persen}%), 5% atau lebih: rukuk kembali diulang besok.
+    <p className={'pesan-aturan' + (hasil.mutu === 'besar' ? ' besar' : '')}>
+      {hasil.mutu === 'kecil' ? 'Kesalahan kecil' : 'Kesalahan'}: {bobot} dari {hasil.jumlahKata} kata ({persen}%).{' '}
+      {ayat.length
+        ? `Rukuk turun satu tingkat; ayat ${ayat.join(', ')} masuk Ingat berlapis untuk dipanggil sendiri.`
+        : 'Rukuk yang sedang dihafal tetap diulang besok.'}
     </p>
   );
 }

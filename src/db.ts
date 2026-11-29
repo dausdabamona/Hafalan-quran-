@@ -5,7 +5,8 @@ import {
   ayatPerbaikan,
   hariIni,
   migrasiJadwalLama,
-  mulaiPerbaikan,
+  ratakanJadwalLama,
+  tempatkanLama,
   mutuMurojaah,
   setelahPerbaikan,
   turunSatuTingkat,
@@ -930,22 +931,19 @@ export async function simpanKoreksi(h: HasilKoreksi): Promise<HasilSimpan> {
         tambahan.jumlahKata = jumlahKata;
         // K-53: murojaah sebagian — kesalahan tetap mengubah jadwal; bila lancar, rukuk
         // tetap jatuh tempo sampai dibaca utuh.
+        // K-99 (1): rukuk berjarak paling jauh turun satu tingkat (kecil maupun besar).
         if (h.sebagian) {
-          if (mutu === 'kecil' && berjarak) await db.jadwalRukuk.put(turunSatuTingkat(j, hari));
-          else if (mutu !== 'lancar') await db.jadwalRukuk.put(turunkanJadwal(j, hari));
+          if (mutu !== 'lancar')
+            await db.jadwalRukuk.put(berjarak ? turunSatuTingkat(j, hari) : turunkanJadwal(j, hari));
         } else {
           const baru = setelahMurojaahRukuk(j, mutu, hari);
-          await db.jadwalRukuk.put(baru ?? { ...j, terakhir: hari });
+          // K-99 (5): jatuh tempo rukuk lama disebar agar tidak menumpuk.
+          const tempat = baru ? tempatkanLama(baru, await db.jadwalRukuk.toArray(), hari) : null;
+          await db.jadwalRukuk.put(tempat ?? { ...j, terakhir: hari });
         }
-        // K-62: kesalahan kecil di rukuk yang sudah berjarak → ayat yang salah diperbaiki besok dan lusa.
-        if (mutu === 'kecil' && berjarak) {
-          const ayat = ayatPerbaikan(salahHafalan, h.tertukar);
-          for (const a of ayat) {
-            const lama = await db.perbaikan.get(kunciAyat(h.surah, a));
-            await db.perbaikan.put(mulaiPerbaikan(h.surah, a, h.rukuk, hari, lama));
-          }
-          tambahan.ayatDiperbaiki = ayat;
-        }
+        // K-99 (1): ayat yang salah tidak lagi masuk "Perbaiki ayat" (K-62); tanda salah/tertukar-nya
+        // membuat ayat itu masuk antrean Ingat berlapis.
+        if (mutu !== 'lancar' && berjarak) tambahan.ayatDiperbaiki = ayatPerbaikan(salahHafalan, h.tertukar);
         return;
       }
 
@@ -1007,7 +1005,16 @@ export async function tandaiTertukarLatihan(surah: number, ayatAsal: number, aya
     });
     const r = rukukAyat(surah, ayatAsal);
     const j = r ? await db.jadwalRukuk.get(r.nomor) : undefined;
-    if (j?.lengkap) await db.jadwalRukuk.put(turunkanJadwal(j, hari));
+    if (j?.lengkap) await db.jadwalRukuk.put(turunSatuTingkat(j, hari)); // K-99 (1)
+  });
+}
+
+// K-99 (5): meratakan tumpukan jatuh tempo rukuk lama (paling banyak BATAS_LAMA_PER_HARI per hari).
+export async function ratakanJadwal(hari = hariIni()): Promise<number> {
+  return db.transaction('rw', db.jadwalRukuk, async () => {
+    const ubah = ratakanJadwalLama(await ambilJadwal(), hari);
+    if (ubah.length) await db.jadwalRukuk.bulkPut(ubah);
+    return ubah.length;
   });
 }
 

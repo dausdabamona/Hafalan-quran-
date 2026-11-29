@@ -259,6 +259,16 @@ Rincian pengolahan data ada di [data/SUMBER.md](../data/SUMBER.md).
 - Belum (Tahap 2–3): dua sesi harian & anggaran menit, penahan hafalan baru, satu front berjalan, ujian rukuk tanpa jatuh penuh, penyebaran jatuh tempo, pasangan ayat mirip. Antrean Perbaiki ayat K-62/K-86 masih berjalan seperti biasa.
 - Uji: 7 uji baru (`ingat.test.ts`) + uji tampilan di peramban (kartu Hari ini, isyarat makna, buka, Lupa → kartu diulang).
 
+## Status K-99 Tahap 2 — dua sesi, anggaran, penahan, satu front (29 Nov 2026)
+
+- **Dua sesi**: Pagi (sebelum pukul 14.00) dan Malam. Ayat yang sesudah dinilai pagi masih tingkat 0 (Lupa/Ragu) dipanggil lagi di sesi Malam hari yang sama; Lancar di hari yang sama tidak menaikkan tingkat. Penilaian menyimpan `sesiTerakhir`.
+- **Anggaran**: menit per hari (bawaan 20; pilihan 10/15/20/30 di Lainnya, ikut sinkron lewat setelan `anggaranIngat`) dibagi dua sesi. Sesi berhenti sesudah kartu yang sedang dikerjakan bila waktunya habis; sisa ayat menunggu sesi berikutnya. Batas atas 40 kartu per sesi.
+- **Penahan hafalan baru**: bila ayat rapuh (tingkat 0–1) lebih dari batas (bawaan 15; pilihan 10/15/25, setelan `batasRapuh`), kartu Hafalan baru menahan potongan baru dan mengarahkan ke Ingat berlapis; pemantapan, ulang potongan yang belum lancar, dan murojaah tetap jalan; tombol Tambah satu potongan dari target ikut disembunyikan.
+- **Satu front**: selama ada rukuk berjalan (belum lengkap, bukan hafalan lama sebagian), potongan baru diambil dari rukuk berjalan lebih dulu (yang dalam target didahulukan), sehingga celah seperti Al-Mulk ayat 20 terisi sebelum rukuk baru dibuka.
+- Kartu Ingat berlapis di Hari ini menampilkan sesi yang sedang berjalan dan menitnya.
+- Belum (Tahap 3): ujian rukuk tanpa jatuh penuh, peleburan Perbaiki ayat, penyebaran jatuh tempo rukuk lama (≤5 per hari), latihan pasangan ayat mirip.
+- Uji: 6 uji baru (dua sesi, setelan, penahan, satu front) + uji tampilan di peramban.
+
 ## Usulan arsitektur (belum dikunci)
 
 | Lapisan | Usulan | Alasan |

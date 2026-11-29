@@ -14,7 +14,17 @@ export const JARAK_AYAT = [1, 1, 3, 7, 14];
 export const TINGKAT_LULUS = JARAK_AYAT.length; // 5
 export const TINGKAT_RAPUH = 1;
 export const BATAS_RAPUH = 15;
-export const KARTU_PER_SESI = 20;
+export const PILIHAN_BATAS_RAPUH = [10, 15, 25];
+export const KARTU_PER_SESI = 40; // batas atas; sesi biasanya berhenti karena anggaran waktu
+// K-99 Tahap 2: anggaran menit per hari, dibagi rata dua sesi (Pagi & Malam).
+export const ANGGARAN_BAWAAN = 20;
+export const PILIHAN_ANGGARAN = [10, 15, 20, 30];
+export const JAM_MULAI_MALAM = 14; // sebelum pukul 14.00 = sesi Pagi
+export type SesiIngat = 'pagi' | 'malam';
+
+export function sesiSaatIni(d: Date = new Date()): SesiIngat {
+  return d.getHours() < JAM_MULAI_MALAM ? 'pagi' : 'malam';
+}
 // Kartu yang dinilai Lupa muncul lagi di sesi yang sama sesudah sekian kartu lain.
 export const SELA_ULANG_LUPA = 3;
 
@@ -71,6 +81,7 @@ export interface ButirIngat {
   tingkat: number; // tingkat yang berlaku saat ini
   jatuhTempo: string;
   rapuhBaru: boolean; // sinyal rapuh lebih baru daripada penilaian terakhir
+  ulangMalam?: boolean; // ayat tingkat 0 yang sudah dipanggil pagi ini, dipanggil lagi malam
 }
 
 // Tingkat dan jatuh tempo yang berlaku untuk satu ayat; null bila ayat tidak sedang dilatih.
@@ -79,11 +90,15 @@ export function keadaanAyat(
   e: KekuatanAyat | undefined,
   sinyal: string | undefined,
   hari: string,
+  sesi?: SesiIngat,
 ): ButirIngat | null {
   const [surah, ayat] = k.split(':').map(Number);
   if (sinyal && (!e || sinyal > e.terakhir))
     return { kunci: k, surah, ayat, tingkat: 0, jatuhTempo: hari, rapuhBaru: true };
   if (!e || e.tingkat >= TINGKAT_LULUS) return null;
+  // K-99 (3): ayat tingkat 0 dipanggil di kedua sesi — yang dinilai pagi ini muncul lagi malam.
+  if (sesi === 'malam' && e.tingkat === 0 && e.terakhir === hari && e.sesiTerakhir === 'pagi')
+    return { kunci: k, surah, ayat, tingkat: 0, jatuhTempo: hari, rapuhBaru: false, ulangMalam: true };
   return { kunci: k, surah, ayat, tingkat: e.tingkat, jatuhTempo: e.jatuhTempo, rapuhBaru: false };
 }
 
@@ -93,12 +108,13 @@ export function semuaButir(
   kekuatan: Map<string, KekuatanAyat>,
   sinyal: Map<string, string>,
   hari: string,
+  sesi?: SesiIngat,
 ): ButirIngat[] {
   const kunci = new Set([...kekuatan.keys(), ...sinyal.keys()]);
   const hasil: ButirIngat[] = [];
   for (const k of kunci) {
     if (!hafal.has(k)) continue;
-    const b = keadaanAyat(k, kekuatan.get(k), sinyal.get(k), hari);
+    const b = keadaanAyat(k, kekuatan.get(k), sinyal.get(k), hari, sesi);
     if (b) hasil.push(b);
   }
   return hasil.sort(
@@ -128,7 +144,13 @@ export function setelahNilai(
   e: KekuatanAyat | undefined,
   nilai: NilaiIngat,
   hari: string,
+  sesi?: SesiIngat,
 ): KekuatanAyat {
+  const hasil = hitungNilai(b, e, nilai, hari);
+  return sesi ? { ...hasil, sesiTerakhir: sesi } : hasil;
+}
+
+function hitungNilai(b: ButirIngat, e: KekuatanAyat | undefined, nilai: NilaiIngat, hari: string): KekuatanAyat {
   const dasar: KekuatanAyat = e ?? {
     kunci: b.kunci,
     surah: b.surah,
@@ -197,7 +219,7 @@ export interface DataIngat {
   butir: ButirIngat[];
 }
 
-export async function muatIngat(hari = hariIni()): Promise<DataIngat> {
+export async function muatIngat(hari = hariIni(), sesi: SesiIngat = sesiSaatIni()): Promise<DataIngat> {
   const [hafalan, kekuatan, tanda, tertukar, perbaikan] = await Promise.all([
     ambilHafalan(),
     db.kekuatanAyat.toArray(),
@@ -208,13 +230,18 @@ export async function muatIngat(hari = hariIni()): Promise<DataIngat> {
   const hafal = ayatHafal(hafalan);
   const peta = new Map(kekuatan.map((e) => [e.kunci, e]));
   const sinyal = sinyalRapuh(hafal, tanda, tertukar, perbaikan);
-  return { hafal, kekuatan: peta, sinyal, butir: semuaButir(hafal, peta, sinyal, hari) };
+  return { hafal, kekuatan: peta, sinyal, butir: semuaButir(hafal, peta, sinyal, hari, sesi) };
 }
 
-export async function simpanNilai(b: ButirIngat, nilai: NilaiIngat, hari = hariIni()): Promise<KekuatanAyat> {
+export async function simpanNilai(
+  b: ButirIngat,
+  nilai: NilaiIngat,
+  hari = hariIni(),
+  sesi: SesiIngat = sesiSaatIni(),
+): Promise<KekuatanAyat> {
   return db.transaction('rw', db.kekuatanAyat, async () => {
     const e = await db.kekuatanAyat.get(b.kunci);
-    const baru = setelahNilai(b, e, nilai, hari);
+    const baru = setelahNilai(b, e, nilai, hari, sesi);
     await db.kekuatanAyat.put(baru);
     return baru;
   });
@@ -249,4 +276,51 @@ export async function susunKartu(butir: ButirIngat[], kekuatan: Map<string, Keku
     });
   }
   return hasil;
+}
+
+// ---------- Setelan Ingat Berlapis (K-99 Tahap 2), ikut sinkron lewat tabel setelan ----------
+
+export interface SetelanIngat {
+  anggaran: number; // menit per hari, dibagi dua sesi
+  batasRapuh: number; // hafalan baru ditahan bila ayat rapuh melebihi angka ini
+}
+
+export async function ambilSetelanIngat(): Promise<SetelanIngat> {
+  const [a, b] = await Promise.all([db.setelan.get('anggaranIngat'), db.setelan.get('batasRapuh')]);
+  const anggaran = Number(a?.nilai);
+  const batas = Number(b?.nilai);
+  return {
+    anggaran: Number.isInteger(anggaran) && anggaran >= 4 && anggaran <= 120 ? anggaran : ANGGARAN_BAWAAN,
+    batasRapuh: Number.isInteger(batas) && batas >= 1 && batas <= 200 ? batas : BATAS_RAPUH,
+  };
+}
+
+export async function simpanSetelanIngat(x: Partial<SetelanIngat>): Promise<void> {
+  if (x.anggaran !== undefined) await db.setelan.put({ kunci: 'anggaranIngat', nilai: x.anggaran });
+  if (x.batasRapuh !== undefined) await db.setelan.put({ kunci: 'batasRapuh', nilai: x.batasRapuh });
+}
+
+// Menit untuk satu sesi (anggaran harian dibagi dua sesi).
+export function menitSesi(anggaran: number): number {
+  return Math.max(2, Math.round(anggaran / 2));
+}
+
+export interface RingkasIngat {
+  sesi: SesiIngat;
+  jatuhTempo: number; // ayat dipanggil di sesi ini
+  rapuh: number;
+  setelan: SetelanIngat;
+  tahanBaru: boolean; // K-99 (4): hafalan baru ditahan
+}
+
+export async function ringkasIngat(hari = hariIni(), sesi: SesiIngat = sesiSaatIni()): Promise<RingkasIngat> {
+  const [d, setelan] = await Promise.all([muatIngat(hari, sesi), ambilSetelanIngat()]);
+  const rapuh = hitungRapuh(d.butir);
+  return {
+    sesi,
+    jatuhTempo: antreanHariIni(d.butir, hari).length,
+    rapuh,
+    setelan,
+    tahanBaru: rapuh > setelan.batasRapuh,
+  };
 }

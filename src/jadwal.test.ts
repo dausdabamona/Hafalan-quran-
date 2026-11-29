@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { cariRukuk, rukukAyat, rukukSurah } from './data';
 import {
+  potonganBerikut,
+  rukukBerjalan,
   adaTandaLama,
   ayatHafal,
   ayatHafalRukuk,
@@ -289,5 +291,42 @@ describe('hafalan lama per ayat (K-30)', () => {
       [r.ayatAwal + 4, r.ayatAkhir],
     ]);
     expect(b.jadwal[0].sebagian).toBe(true);
+  });
+});
+
+describe('satu front berjalan (K-99 butir 5)', () => {
+  it('potongan di rukuk berjalan didahulukan; tanpa rukuk berjalan kembali ke jalur biasa', () => {
+    const r = rukukAyat(67, 15)!;
+    const e = {
+      kunci: '67:15-17',
+      surah: 67,
+      ayatAwal: 15,
+      ayatAkhir: 17,
+      mulai: '2026-11-01',
+      terakhir: '2026-11-01',
+      sabaqLancar: true,
+    };
+    const hafalan = new Map([[e.kunci, e]]);
+    const jadwal = new Map([
+      [
+        r.nomor,
+        {
+          nomor: r.nomor,
+          lengkap: false,
+          tingkat: 0,
+          jatuhTempo: '2026-11-02',
+          mulai: '2026-11-01',
+          terakhir: '2026-11-01',
+        },
+      ],
+    ]);
+    const berjalan = rukukBerjalan(jadwal);
+    expect([...berjalan]).toEqual([r.nomor]);
+    expect(potonganBerikut(hafalan, undefined, berjalan)).toMatchObject({ surah: 67, ayatAwal: 18 });
+    expect(potonganBerikut(hafalan)).toMatchObject({ surah: 1, ayatAwal: 1 });
+    expect(pilihHafalanBaru(hafalan, '2026-11-05', undefined, 1, berjalan)).toMatchObject({
+      status: 'baru',
+      potongan: { surah: 67, ayatAwal: 18 },
+    });
   });
 });

@@ -20,6 +20,14 @@ import {
 } from '@phosphor-icons/react';
 import Kepala from '../komponen/Kepala';
 import { ambilSyaratMantap, simpanSyaratMantap } from '../db';
+import {
+  ambilSetelanIngat,
+  menitSesi,
+  PILIHAN_ANGGARAN,
+  PILIHAN_BATAS_RAPUH,
+  simpanSetelanIngat,
+  type SetelanIngat,
+} from '../ingat';
 import { bacaSkala, PILIHAN_SKALA, simpanSkala } from '../skala';
 import { pergi } from '../navigasi';
 import { pengingatTersedia } from '../pengingat';
@@ -69,6 +77,7 @@ export default function LayarLainnya({
       <PilihTema />
       <PilihUkuran ukuranArab={ukuranArab} aturUkuran={aturUkuran} />
       <PilihSyaratMantap />
+      <PilihSetelanIngat />
       <ul className="daftar-lainnya">
         {item.map((x) => {
           const Ikon = x.ikon;
@@ -169,6 +178,49 @@ function PilihSyaratMantap() {
         {n === 1
           ? 'Tanpa pemantapan: potongan baru setiap hari seperti sebelumnya.'
           : `Potongan baru dianggap mantap setelah lancar pada ${n} hari berbeda. Potongan berikutnya terbuka setelah pemantapan hari itu lancar. Menaikkan angka ini juga berlaku untuk potongan yang sudah mantap.`}
+      </p>
+    </section>
+  );
+}
+
+// K-99 Tahap 2: anggaran menit Ingat berlapis per hari dan batas ayat rapuh penahan hafalan baru.
+function PilihSetelanIngat() {
+  const [x, setX] = useState<SetelanIngat | null>(null);
+  useEffect(() => {
+    ambilSetelanIngat().then(setX);
+  }, []);
+  if (!x) return null;
+  const ubah = async (baru: Partial<SetelanIngat>) => {
+    setX({ ...x, ...baru });
+    await simpanSetelanIngat(baru);
+  };
+  return (
+    <section className="pilih-tema pilih-mantap" aria-label="Ingat berlapis">
+      <p className="kicker">Ingat berlapis · menit per hari</p>
+      <div className="kecepatan">
+        {PILIHAN_ANGGARAN.map((m) => (
+          <button key={m} className={'chip' + (x.anggaran === m ? ' aktif' : '')} onClick={() => ubah({ anggaran: m })}>
+            {m}
+          </button>
+        ))}
+      </div>
+      <p className="keterangan-kecil">
+        Dibagi dua sesi: Pagi (sebelum pukul 14.00) dan Malam, masing-masing ±{menitSesi(x.anggaran)} menit.
+      </p>
+      <p className="kicker">Tahan hafalan baru bila ayat rapuh lebih dari</p>
+      <div className="kecepatan">
+        {PILIHAN_BATAS_RAPUH.map((m) => (
+          <button
+            key={m}
+            className={'chip' + (x.batasRapuh === m ? ' aktif' : '')}
+            onClick={() => ubah({ batasRapuh: m })}
+          >
+            {m}
+          </button>
+        ))}
+      </div>
+      <p className="keterangan-kecil">
+        Selama ayat rapuh melebihi {x.batasRapuh}, potongan hafalan baru ditahan; pemantapan dan murojaah tetap jalan.
       </p>
     </section>
   );

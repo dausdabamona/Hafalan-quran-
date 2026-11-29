@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { cariSurah } from './data';
 import { db, simpanKoreksi, type KekuatanAyat, type Makna } from './db';
 import {
+  ambilSetelanIngat,
   antreanHariIni,
+  menitSesi,
+  ringkasIngat,
+  sesiSaatIni,
+  simpanSetelanIngat,
   hitungRapuh,
   jenisIsyarat,
   maknaPotongan,
@@ -160,5 +165,66 @@ describe('Ingat Berlapis — database (K-99)', () => {
     expect(await db.kekuatanAyat.get('112:3')).toMatchObject({ tingkat: 1, jatuhTempo: '2026-11-30', terakhir: hari });
     const lagi = await muatIngat(hari);
     expect(antreanHariIni(lagi.butir, hari).map((x) => x.kunci)).not.toContain('112:3');
+  });
+});
+
+describe('Ingat Berlapis Tahap 2 — dua sesi, anggaran, penahan (K-99)', () => {
+  const b0: ButirIngat = { kunci: '112:1', surah: 112, ayat: 1, tingkat: 0, jatuhTempo: '2026-11-29', rapuhBaru: true };
+
+  it('sesi dibagi pukul 14.00', () => {
+    expect(sesiSaatIni(new Date(2026, 10, 29, 5, 30))).toBe('pagi');
+    expect(sesiSaatIni(new Date(2026, 10, 29, 13, 59))).toBe('pagi');
+    expect(sesiSaatIni(new Date(2026, 10, 29, 21, 0))).toBe('malam');
+  });
+
+  it('ayat tingkat 0 yang dinilai pagi dipanggil lagi malam, tidak lagi sesudahnya', () => {
+    const pagi = setelahNilai(b0, undefined, 'lupa', '2026-11-29', 'pagi');
+    expect(pagi).toMatchObject({ tingkat: 0, sesiTerakhir: 'pagi', jatuhTempo: '2026-11-30' });
+    const peta = new Map([['112:1', pagi]]);
+    expect(semuaButir(hafal, peta, new Map(), '2026-11-29', 'pagi')[0].jatuhTempo).toBe('2026-11-30');
+    const malam = semuaButir(hafal, peta, new Map(), '2026-11-29', 'malam')[0];
+    expect(malam).toMatchObject({ jatuhTempo: '2026-11-29', ulangMalam: true });
+    const sesudah = setelahNilai(malam, pagi, 'lancar', '2026-11-29', 'malam');
+    // Lancar di hari yang sama tidak menaikkan tingkat; malam ini sudah tidak muncul lagi.
+    expect(sesudah).toMatchObject({ tingkat: 0, sesiTerakhir: 'malam' });
+    expect(
+      antreanHariIni(semuaButir(hafal, new Map([['112:1', sesudah]]), new Map(), '2026-11-29', 'malam'), '2026-11-29'),
+    ).toHaveLength(0);
+  });
+
+  it('ayat yang naik ke tingkat 1 pagi tidak dipanggil lagi malam', () => {
+    const pagi = setelahNilai(b0, undefined, 'lancar', '2026-11-29', 'pagi');
+    expect(
+      antreanHariIni(semuaButir(hafal, new Map([['112:1', pagi]]), new Map(), '2026-11-29', 'malam'), '2026-11-29'),
+    ).toHaveLength(0);
+  });
+
+  it('setelan bawaan 20 menit & batas 15; tersimpan di setelan', async () => {
+    expect(await ambilSetelanIngat()).toEqual({ anggaran: 20, batasRapuh: 15 });
+    expect(menitSesi(20)).toBe(10);
+    await simpanSetelanIngat({ anggaran: 30, batasRapuh: 10 });
+    expect(await ambilSetelanIngat()).toEqual({ anggaran: 30, batasRapuh: 10 });
+    await simpanSetelanIngat({ anggaran: 20, batasRapuh: 15 });
+  });
+
+  it('hafalan baru ditahan bila ayat rapuh melebihi batas', async () => {
+    await simpanSetelanIngat({ batasRapuh: 1 });
+    await simpanKoreksi({ surah: 113, ayatAwal: 1, ayatAkhir: 5, tertukar: [], kataSalah: [], hari: '2026-11-27' });
+    await simpanKoreksi({
+      surah: 113,
+      ayatAwal: 1,
+      ayatAkhir: 5,
+      tertukar: [],
+      kataSalah: [
+        { ayat: 2, urutan: 1 },
+        { ayat: 4, urutan: 1 },
+      ],
+      hari: '2026-11-28',
+    });
+    const r = await ringkasIngat('2026-11-29', 'pagi');
+    expect(r.rapuh).toBeGreaterThan(1);
+    expect(r.tahanBaru).toBe(true);
+    await simpanSetelanIngat({ batasRapuh: 15 });
+    expect((await ringkasIngat('2026-11-29', 'pagi')).tahanBaru).toBe(false);
   });
 });

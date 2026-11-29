@@ -207,6 +207,7 @@ export interface KekuatanAyat {
   terakhir: string; // hari penilaian terakhir
   jumlah: number; // berapa kali dinilai (juga menentukan giliran isyarat)
   lupa: number; // berapa kali dinilai Lupa
+  sesiTerakhir?: 'pagi' | 'malam'; // K-99 Tahap 2: sesi penilaian terakhir
 }
 
 // K-78: indeks pencarian — satu kata → urutan hadits yang memuatnya (urut naik).

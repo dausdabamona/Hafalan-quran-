@@ -65,6 +65,7 @@ import {
   labelAyatHafal,
   pilihHafalanBaru,
   potonganBerikut,
+  rukukBerjalan,
   rentangMurojaah,
   selesaiHariIni,
   selisihHari,
@@ -77,7 +78,7 @@ import { hashHafal, hashPotongan, pergi } from '../navigasi';
 import { pengingatTersedia } from '../pengingat';
 import { peranSinkron } from '../sinkron/peran';
 import Plat from '../komponen/Plat';
-import { antreanHariIni, hitungRapuh, muatIngat, BATAS_RAPUH } from '../ingat';
+import { menitSesi, ringkasIngat, type RingkasIngat } from '../ingat';
 import { kelasJenis, LABEL_JENIS } from '../komponen/PilihJenisSalah';
 import { ayatPerluPerbaikan, type AyatPerluPerbaikan } from '../perluPerbaikan';
 import LembarMakna from '../komponen/LembarMakna';
@@ -153,6 +154,7 @@ export default function LayarHariIni() {
   const [perbaikan, setPerbaikan] = useState<EntriPerbaikan[]>([]);
   const [rekamanSalah, setRekamanSalah] = useState<AyatPerluPerbaikan[]>([]);
   const [syarat, setSyarat] = useState<number | null>(null); // K-88, dimuat dari setelan
+  const [ingat, setIngat] = useState<RingkasIngat | null>(null); // K-99
   const [versi, setVersi] = useState(0); // naik → data dimuat ulang (mis. sesudah kembalikan ke belum hafal)
 
   useEffect(() => {
@@ -167,6 +169,7 @@ export default function LayarHariIni() {
     ambilCatatanHari().then(setCatatan);
     ambilPerbaikan().then(setPerbaikan);
     ayatPerluPerbaikan(hari).then(setRekamanSalah);
+    ringkasIngat(hari).then(setIngat);
   }, [versi]); // eslint-disable-line react-hooks/exhaustive-deps
   const rentetan = useMemo(
     () =>
@@ -181,7 +184,11 @@ export default function LayarHariIni() {
 
   if (!hafalan || syarat === null) return null;
 
-  const baru = pilihHafalanBaru(hafalan, hari, target ? potonganDalamTarget(target) : undefined, syarat);
+  // K-99 (5): satu front — potongan di rukuk berjalan didahulukan.
+  const berjalan = rukukBerjalan(jadwal);
+  const baru = pilihHafalanBaru(hafalan, hari, target ? potonganDalamTarget(target) : undefined, syarat, berjalan);
+  // K-99 (4): hafalan baru ditahan selama ayat rapuh melebihi batas.
+  const tahanBaru = !!ingat?.tahanBaru;
   // K-88: potongan yang sedang dimantapkan; tambah potongan dari target hanya bila semuanya lancar hari ini.
   const pemantapan = daftarPemantapan(hafalan, hari, syarat);
   const mantapBeres = pemantapan.every((x) => x.sudahHariIni && !x.goyah);
@@ -381,8 +388,8 @@ export default function LayarHariIni() {
             catatan={catatan}
             warnaKini={warnaHariIni(baru.status === 'selesai' || baru.status === 'tamat', ulang.length, selesai.length)}
             tambahPotongan={
-              baru.status === 'selesai' && target && mantapBeres
-                ? potonganBerikut(hafalan, potonganDalamTarget(target))
+              baru.status === 'selesai' && target && mantapBeres && !tahanBaru
+                ? potonganBerikut(hafalan, potonganDalamTarget(target), berjalan)
                 : undefined
             }
             hafalan={hafalan}
@@ -399,6 +406,7 @@ export default function LayarHariIni() {
           hari={hari}
           pemantapan={pemantapan}
           syarat={syarat}
+          tahan={tahanBaru ? ingat : null}
           terakhir={hafalanBaruTerakhir(hafalan)}
           ubah={() => setVersi((v) => v + 1)}
         />
@@ -431,7 +439,7 @@ export default function LayarHariIni() {
           )}
         </section>
 
-        <KartuIngat hari={hari} />
+        <KartuIngat ingat={ingat} />
 
         <KartuPerbaikan daftar={daftarPerbaikanHariIni(perbaikan, hari)} rekamanSalah={rekamanSalah} hari={hari} />
 
@@ -464,6 +472,7 @@ function HafalanBaru({
   hari,
   pemantapan,
   syarat,
+  tahan,
   terakhir,
   ubah,
 }: {
@@ -471,6 +480,7 @@ function HafalanBaru({
   hari: string;
   pemantapan: Pemantapan[];
   syarat: number;
+  tahan: RingkasIngat | null;
   terakhir?: EntriHafalan;
   ubah: () => void;
 }) {
@@ -576,6 +586,25 @@ function HafalanBaru({
             </>
           )}
         </p>
+        {kembalikan}
+      </section>
+    );
+  }
+
+  // K-99 (4): potongan baru ditahan selama ayat rapuh melebihi batas; ulang potongan kemarin tetap jalan.
+  if (tahan && baru.status === 'baru') {
+    return (
+      <section className="bagian kartu-baru">
+        {kepala}
+        {blokMantap}
+        <p className="menunggu-mantap">
+          Hafalan baru berikutnya, <strong>{namaPotongan(baru.potongan)}</strong>, ditahan dulu: ada{' '}
+          <strong>{tahan.rapuh} ayat rapuh</strong> (batas {tahan.setelan.batasRapuh}). Kuatkan lewat Ingat berlapis
+          sampai di bawah batas, lalu hafalan baru terbuka lagi.
+        </p>
+        <button className="tombol utama" onClick={() => pergi('#/ingat')}>
+          Ingat berlapis
+        </button>
         {kembalikan}
       </section>
     );
@@ -701,30 +730,29 @@ function HafalanBaru({
 }
 
 // K-62: ayat yang salah kecil saat murojaah rukuk, diulang sendiri besok dan lusa.
-// K-99 Ingat Berlapis (Tahap 1): ringkasan ayat rapuh yang jatuh tempo hari ini.
-function KartuIngat({ hari }: { hari: string }) {
-  const [angka, setAngka] = useState<{ jatuhTempo: number; rapuh: number } | null>(null);
-  useEffect(() => {
-    muatIngat(hari).then((d) =>
-      setAngka({ jatuhTempo: antreanHariIni(d.butir, hari).length, rapuh: hitungRapuh(d.butir) }),
-    );
-  }, [hari]);
-  if (!angka || (angka.jatuhTempo === 0 && angka.rapuh === 0)) return null;
+// K-99 Ingat Berlapis: ringkasan ayat yang dipanggil di sesi ini (Pagi / Malam).
+function KartuIngat({ ingat }: { ingat: RingkasIngat | null }) {
+  if (!ingat || (ingat.jatuhTempo === 0 && ingat.rapuh === 0)) return null;
+  const namaSesi = ingat.sesi === 'pagi' ? 'Pagi' : 'Malam';
   return (
     <section className="bagian kartu-ulang">
       <p className="kicker">
         <Brain size={18} weight="duotone" className="ikon" /> Ingat berlapis
-        <span className="istilah">panggil dari makna, lafaz, alamat</span>
+        <span className="istilah">
+          sesi {namaSesi} · ±{menitSesi(ingat.setelan.anggaran)} menit
+        </span>
       </p>
       <div className="ulang-angka">
-        <Plat teks={String(angka.jatuhTempo)} />
-        <h2>{angka.jatuhTempo ? 'ayat dipanggil hari ini' : 'Alhamdulillah, semua ayat sudah dipanggil'}</h2>
+        <Plat teks={String(ingat.jatuhTempo)} />
+        <h2>
+          {ingat.jatuhTempo ? `ayat dipanggil sesi ${namaSesi.toLowerCase()} ini` : 'Alhamdulillah, sesi ini tuntas'}
+        </h2>
       </div>
-      <p className={angka.rapuh > BATAS_RAPUH ? 'telat' : 'redup'}>
-        {angka.rapuh} ayat rapuh
-        {angka.rapuh > BATAS_RAPUH && ` — di atas batas ${BATAS_RAPUH}, kuatkan dulu sebelum menambah hafalan baru`}
+      <p className={ingat.tahanBaru ? 'telat' : 'redup'}>
+        {ingat.rapuh} ayat rapuh
+        {ingat.tahanBaru && ` — di atas batas ${ingat.setelan.batasRapuh}, hafalan baru ditahan dulu`}
       </p>
-      {angka.jatuhTempo > 0 && (
+      {ingat.jatuhTempo > 0 && (
         <button className="tombol utama" onClick={() => pergi('#/ingat')}>
           Mulai sesi
         </button>

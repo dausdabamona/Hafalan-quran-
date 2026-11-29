@@ -122,17 +122,33 @@ export type HafalanBaru =
   | { status: 'mantapkan'; potongan: Potongan } // K-88: menunggu pemantapan hari ini lancar
   | { status: 'tamat' };
 
+// Rukuk berjalan: sedang dihafal, belum lengkap (bukan hafalan lama sebagian).
+export function rukukBerjalan(jadwal: Map<number, EntriJadwal>): Set<number> {
+  return new Set([...jadwal.values()].filter((j) => !j.lengkap && !j.sebagian).map((j) => j.nomor));
+}
+
 // Potongan berikutnya yang belum tercatat; potongan dalam target (K-50) didahulukan.
+// K-99 (5) satu front: selama ada rukuk berjalan, potongan di rukuk berjalan didahulukan
+// (yang juga dalam target lebih dulu) agar tidak membuka rukuk baru.
 export function potonganBerikut(
   hafalan: Map<string, EntriHafalan>,
   utamakan?: (p: Potongan) => boolean,
+  berjalan?: Set<number>,
 ): Potongan | undefined {
   const tercatat = ayatTercatat(hafalan);
   const belum = (p: Potongan) => {
     for (let a = p.ayatAwal; a <= p.ayatAkhir; a++) if (!tercatat.has(`${p.surah}:${a}`)) return true;
     return false;
   };
-  return (utamakan && jalurHafalan().find((p) => utamakan(p) && belum(p))) || jalurHafalan().find(belum);
+  const jalur = jalurHafalan();
+  const diBerjalan = (p: Potongan) => !!berjalan?.has(rukukAyat(p.surah, p.ayatAwal)?.nomor ?? -1);
+  if (berjalan?.size) {
+    const p =
+      (utamakan && jalur.find((x) => utamakan(x) && diBerjalan(x) && belum(x))) ||
+      jalur.find((x) => diBerjalan(x) && belum(x));
+    if (p) return p;
+  }
+  return (utamakan && jalur.find((p) => utamakan(p) && belum(p))) || jalur.find(belum);
 }
 
 export function pilihHafalanBaru(
@@ -140,6 +156,7 @@ export function pilihHafalanBaru(
   hari: string,
   utamakan?: (p: Potongan) => boolean,
   syarat = SYARAT_MANTAP,
+  berjalan?: Set<number>,
 ): HafalanBaru {
   let terakhir: EntriHafalan | undefined;
   for (const e of hafalan.values()) {
@@ -154,7 +171,7 @@ export function pilihHafalanBaru(
   }
   if (terakhir && !terakhir.sabaqLancar) return { status: 'ulang', potongan: terakhir };
   if (terakhir && terakhir.mulai === hari) return { status: 'selesai', potongan: terakhir };
-  const berikut = potonganBerikut(hafalan, utamakan);
+  const berikut = potonganBerikut(hafalan, utamakan, berjalan);
   // K-88 (D1): potongan baru terbuka bila semua potongan yang sedang dimantapkan sudah lancar hari ini.
   const tertunda = pemantapanTertunda(hafalan, hari, syarat);
   if (tertunda.length) return { status: 'mantapkan', potongan: berikut ?? tertunda[0].entri };
